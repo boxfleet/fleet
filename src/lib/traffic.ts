@@ -1,0 +1,269 @@
+import type { Decision } from "@/shared/types"
+
+interface Point {
+  x: number
+  y: number
+}
+
+export interface Layout {
+  width: number
+  height: number
+  gateX: number
+  boxes: Map<string, Point>
+  destinations: Map<string, Point>
+}
+
+type Fate = "pass" | "stop" | "leak"
+
+interface Flight {
+  decision: Decision
+  to: string
+  fate: Fate
+  startAt: number
+}
+
+const COLORS: Record<Fate, string> = {
+  pass: "#f3e3bf",
+  stop: "#ff6f5b",
+  leak: "#fbb315",
+}
+const LEG_MS = 750
+const BURST_MS = 900
+const LANE_MS = 9_000
+const TRAIL = 0.16
+const MAX_FLIGHTS = 220
+const HIT_RADIUS = 20
+
+const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)
+
+/** One leg is a curve that leaves and arrives level. */
+function along(from: Point, to: Point, t: number): Point {
+  const bend = (to.x - from.x) * 0.5
+  const u = 1 - t
+  const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+  return {
+    x: a * from.x + b * (from.x + bend) + c * (to.x - bend) + d * to.x,
+    y: (a + b) * from.y + (c + d) * to.y,
+  }
+}
+
+function curve(context: CanvasRenderingContext2D, from: Point, to: Point) {
+  const bend = (to.x - from.x) * 0.5
+  context.moveTo(from.x, from.y)
+  context.bezierCurveTo(from.x + bend, from.y, to.x - bend, to.y, to.x, to.y)
+}
+
+/** Draws each decision as a dot that leaves its box and meets the policy at the gate. */
+export class TrafficRenderer {
+  private flights: Flight[] = []
+  private readonly lanes = new Map<
+    string,
+    { from: string; to: string; at: number }
+  >()
+  private layout: Layout | undefined
+  private frame = 0
+  private readonly context: CanvasRenderingContext2D
+  private readonly canvas: HTMLCanvasElement
+  private readonly still: boolean
+
+  constructor(canvas: HTMLCanvasElement, still: boolean) {
+    this.canvas = canvas
+    this.context = canvas.getContext("2d")!
+    this.still = still
+  }
+
+  start() {
+    const loop = (now: number) => {
+      this.draw(now)
+      this.frame = requestAnimationFrame(loop)
+    }
+    this.frame = requestAnimationFrame(loop)
+  }
+
+  stop() {
+    cancelAnimationFrame(this.frame)
+  }
+
+  resize(layout: Layout) {
+    this.layout = layout
+    const scale = window.devicePixelRatio || 1
+    const width = Math.round(layout.width * scale)
+    const height = Math.round(layout.height * scale)
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width
+      this.canvas.height = height
+    }
+    this.context.setTransform(scale, 0, 0, scale, 0, 0)
+  }
+
+  launch(decision: Decision, to: string) {
+    const fate: Fate =
+      decision.verdict === "permit"
+        ? "pass"
+        : decision.enforced
+          ? "stop"
+          : "leak"
+    const now = performance.now()
+    this.lanes.set(`${decision.runId}>${to}`, {
+      from: decision.runId,
+      to,
+      at: now,
+    })
+    // The hub sends decisions in groups, so spread them out.
+    this.flights.push({
+      decision,
+      to,
+      fate,
+      startAt: now + Math.random() * 350,
+    })
+    if (this.flights.length > MAX_FLIGHTS) this.flights.shift()
+  }
+
+  /** The decision whose dot is nearest to a point, if one is close enough to mean it. */
+  at(point: Point): Decision | undefined {
+    const now = performance.now()
+    let best: { decision: Decision; distance: number } | undefined
+    for (const flight of this.flights) {
+      const place = this.placeOf(flight, now)
+      if (!place) continue
+      const distance = Math.hypot(place.x - point.x, place.y - point.y)
+      if (distance < HIT_RADIUS && distance < (best?.distance ?? Infinity)) {
+        best = { decision: flight.decision, distance }
+      }
+    }
+    return best?.decision
+  }
+
+  private ends(from: string, to: string) {
+    const start = this.layout?.boxes.get(from)
+    const end = this.layout?.destinations.get(to)
+    if (!this.layout || !start || !end) return undefined
+    return {
+      start,
+      end,
+      gate: { x: this.layout.gateX, y: start.y * 0.45 + end.y * 0.55 },
+    }
+  }
+
+  private placeOf(flight: Flight, now: number): Point | undefined {
+    const ends = this.ends(flight.decision.runId, flight.to)
+    const age = now - flight.startAt
+    if (!ends || age < 0) return undefined
+    if (this.still) return ends.gate
+    if (age < LEG_MS) return along(ends.start, ends.gate, ease(age / LEG_MS))
+    if (flight.fate === "stop") return ends.gate
+    return along(
+      ends.gate,
+      ends.end,
+      ease(Math.min(1, (age - LEG_MS) / LEG_MS))
+    )
+  }
+
+  private draw(now: number) {
+    const { context, layout } = this
+    if (!layout) return
+    context.clearRect(0, 0, layout.width, layout.height)
+    this.drawLanes(now)
+    this.flights = this.flights.filter((flight) => {
+      const life = flight.fate === "stop" ? LEG_MS + BURST_MS : LEG_MS * 2 + 250
+      return now - flight.startAt < life
+    })
+    for (const flight of this.flights) this.drawFlight(flight, now)
+    context.globalAlpha = 1
+  }
+
+  private drawLanes(now: number) {
+    const { context } = this
+    context.lineWidth = 1
+    context.strokeStyle = "#aca3b5"
+    for (const [key, lane] of this.lanes) {
+      const age = (now - lane.at) / LANE_MS
+      if (age >= 1) {
+        this.lanes.delete(key)
+        continue
+      }
+      const ends = this.ends(lane.from, lane.to)
+      if (!ends) continue
+      context.globalAlpha = 0.2 * (1 - age)
+      context.beginPath()
+      curve(context, ends.start, ends.gate)
+      curve(context, ends.gate, ends.end)
+      context.stroke()
+    }
+  }
+
+  private drawFlight(flight: Flight, now: number) {
+    const ends = this.ends(flight.decision.runId, flight.to)
+    const place = this.placeOf(flight, now)
+    if (!ends || !place) return
+    const { context } = this
+    const age = now - flight.startAt
+    const color =
+      flight.fate === "stop" && age < LEG_MS ? COLORS.pass : COLORS[flight.fate]
+    context.fillStyle = color
+    context.strokeStyle = color
+
+    if (flight.fate === "stop" && age >= LEG_MS) {
+      this.drawStop(ends.gate, (age - LEG_MS) / BURST_MS)
+      return
+    }
+    if (!this.still) this.drawTrail(ends, age)
+    context.globalAlpha = Math.max(0, 1 - Math.max(0, age - LEG_MS * 2) / 250)
+    context.beginPath()
+    context.arc(place.x, place.y, 4, 0, Math.PI * 2)
+    context.fill()
+    // A ripple in the gate shows where the policy looked.
+    const crossing = 1 - Math.abs(age - LEG_MS) / 260
+    if (crossing > 0) {
+      context.globalAlpha = crossing * 0.8
+      context.lineWidth = 2
+      context.beginPath()
+      context.moveTo(ends.gate.x, ends.gate.y - 22 * crossing)
+      context.lineTo(ends.gate.x, ends.gate.y + 22 * crossing)
+      context.stroke()
+    }
+  }
+
+  private drawTrail(
+    ends: { start: Point; gate: Point; end: Point },
+    age: number
+  ) {
+    const { context } = this
+    const second = age >= LEG_MS
+    const [from, to] = second ? [ends.gate, ends.end] : [ends.start, ends.gate]
+    const head = Math.min(1, (second ? age - LEG_MS : age) / LEG_MS)
+    context.lineWidth = 2
+    context.lineCap = "round"
+    const steps = 7
+    for (let step = 0; step < steps; step++) {
+      const t0 = Math.max(0, head - (TRAIL * (step + 1)) / steps)
+      const t1 = Math.max(0, head - (TRAIL * step) / steps)
+      if (t0 === t1) break
+      const a = along(from, to, ease(t0))
+      const b = along(from, to, ease(t1))
+      context.globalAlpha = 0.55 * (1 - step / steps)
+      context.beginPath()
+      context.moveTo(a.x, a.y)
+      context.lineTo(b.x, b.y)
+      context.stroke()
+    }
+  }
+
+  private drawStop(at: Point, t: number) {
+    const { context } = this
+    context.lineWidth = 2
+    context.globalAlpha = (1 - t) * 0.7
+    context.beginPath()
+    context.arc(at.x, at.y, 6 + 24 * (1 - (1 - t) ** 3), 0, Math.PI * 2)
+    context.stroke()
+    // The cross says "denied" without the colour.
+    context.globalAlpha = 1 - t ** 3
+    context.lineWidth = 2.5
+    context.beginPath()
+    context.moveTo(at.x - 5, at.y - 5)
+    context.lineTo(at.x + 5, at.y + 5)
+    context.moveTo(at.x + 5, at.y - 5)
+    context.lineTo(at.x - 5, at.y + 5)
+    context.stroke()
+  }
+}

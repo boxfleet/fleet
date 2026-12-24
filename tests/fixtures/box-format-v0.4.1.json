@@ -1,0 +1,62 @@
+{
+  "ref": "v0.4.1",
+  "attributes": [
+    "error.type",
+    "file.path",
+    "http.request.method",
+    "process.command",
+    "process.command_args",
+    "process.working_directory",
+    "server.address",
+    "server.port",
+    "strands.box.control.detail",
+    "strands.box.control.enforcement",
+    "strands.box.control.operation",
+    "strands.box.control.outcome",
+    "strands.box.control.reason",
+    "strands.box.control.subject",
+    "strands.box.policy.action",
+    "strands.box.policy.category",
+    "strands.box.policy.cause",
+    "strands.box.policy.description",
+    "strands.box.policy.determining.ids",
+    "strands.box.policy.enforced",
+    "strands.box.policy.first_flip",
+    "strands.box.policy.principal",
+    "strands.box.policy.reason",
+    "strands.box.policy.resource",
+    "strands.box.policy.rule",
+    "strands.box.policy.verdict",
+    "strands.box.policy.would_deny.ids"
+  ],
+  "operations": [
+    "box_started",
+    "box_stopped",
+    "discovery_complete",
+    "policy_installed",
+    "policy_refused",
+    "schema_installed",
+    "secret_fetched",
+    "workload_started"
+  ],
+  "causes": [
+    "enforcement",
+    "forbidden",
+    "internal_fault",
+    "no_match",
+    "permitted",
+    "policy_pending"
+  ],
+  "scopes": [
+    "strands-box.control",
+    "strands-box.mcp",
+    "strands-box.policy"
+  ],
+  "eventName": "strands.box.policy.decision",
+  "principal": "agent:self",
+  "severity": {
+    "permit": 9,
+    "deny": 13,
+    "control": 10
+  }
+}

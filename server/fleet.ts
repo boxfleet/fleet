@@ -1,0 +1,259 @@
+import type {
+  BoxProfile,
+  BoxRun,
+  Decision,
+  FleetDelta,
+  FleetSnapshot,
+  HostStat,
+  Revision,
+} from "../src/shared/types.ts"
+import type { AttributeValue, Attributes, OtlpRecord } from "./otlp.ts"
+
+const MAX_RUNS = 2_000
+const MAX_HOSTS = 500
+const MAX_DECISIONS = 400
+const MAX_SEEN = 20_000
+const ENDED_RUN_TTL_MS = 60_000
+
+const text = (value: AttributeValue | undefined): string | undefined =>
+  typeof value === "string" ? value : undefined
+const count = (value: AttributeValue | undefined): number | undefined =>
+  typeof value === "number" ? value : undefined
+const texts = (value: AttributeValue | undefined): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : []
+
+/** Drops the oldest entries, because an agent chooses how many hosts and records it makes. */
+function trim<T>(entries: Map<string, T> | Set<string>, limit: number) {
+  for (const key of entries.keys()) {
+    if (entries.size <= limit) return
+    entries.delete(key)
+  }
+}
+
+export class Fleet {
+  private readonly runs = new Map<string, BoxRun>()
+  private readonly profiles = new Map<string, BoxProfile>()
+  private readonly hosts = new Map<string, HostStat>()
+  private readonly seen = new Set<string>()
+  private decisions: Decision[] = []
+  private revisions: Revision[] = []
+
+  private changedRuns = new Set<string>()
+  private removedRuns = new Set<string>()
+  private changedHosts = new Set<string>()
+  private changedProfiles = new Set<string>()
+  private newDecisions: Decision[] = []
+  private newRevisions: Revision[] = []
+
+  private readonly clock: () => number
+
+  constructor(clock: () => number = Date.now) {
+    this.clock = clock
+  }
+
+  /** Returns how many records were new. Box sends each one as a log record and again as a span. */
+  ingest(records: OtlpRecord[]): number {
+    let accepted = 0
+    for (const record of records) {
+      const { resource } = record
+      const runId = text(resource["strands.box.run.id"])
+      const boxName = text(resource["strands.box.name"])
+      // Only the box's own records are evidence. A relayed agent payload carries source "agent".
+      if (resource["strands.box.source"] !== "box" || !runId || !boxName)
+        continue
+      if (
+        record.scope !== "strands-box.policy" &&
+        record.scope !== "strands-box.control"
+      ) {
+        continue
+      }
+      const id = `${record.traceId}:${record.spanId}`
+      if (this.seen.has(id)) continue
+      this.seen.add(id)
+
+      const run = this.runOf(runId, boxName, record.at)
+      if (record.scope === "strands-box.policy") this.decide(run, id, record)
+      else this.control(run, record.attributes, record.at)
+      this.changedRuns.add(runId)
+      accepted++
+    }
+    trim(this.seen, MAX_SEEN)
+    return accepted
+  }
+
+  register(profile: BoxProfile) {
+    this.profiles.set(profile.boxName, profile)
+    this.changedProfiles.add(profile.boxName)
+  }
+
+  publish(revision: Revision) {
+    this.revisions.push(revision)
+    this.newRevisions.push(revision)
+  }
+
+  get desired(): Revision | undefined {
+    return this.revisions.at(-1)
+  }
+
+  snapshot(): FleetSnapshot {
+    return {
+      now: this.clock(),
+      runs: [...this.runs.values()],
+      profiles: [...this.profiles.values()],
+      hosts: [...this.hosts.values()],
+      decisions: this.decisions,
+      revisions: this.revisions,
+    }
+  }
+
+  /** Everything that changed since the last call, or `undefined` when nothing did. */
+  takeDelta(): FleetDelta | undefined {
+    this.expireEndedRuns()
+    const delta: FleetDelta = {
+      now: this.clock(),
+      runs: [...this.changedRuns].flatMap((id) => this.runs.get(id) ?? []),
+      removedRuns: [...this.removedRuns],
+      profiles: [...this.changedProfiles].flatMap(
+        (name) => this.profiles.get(name) ?? []
+      ),
+      hosts: [...this.changedHosts].flatMap((h) => this.hosts.get(h) ?? []),
+      decisions: this.newDecisions,
+      revisions: this.newRevisions,
+    }
+    this.changedRuns = new Set()
+    this.removedRuns = new Set()
+    this.changedHosts = new Set()
+    this.changedProfiles = new Set()
+    this.newDecisions = []
+    this.newRevisions = []
+    return Object.values(delta).some(
+      (change) => Array.isArray(change) && change.length > 0
+    )
+      ? delta
+      : undefined
+  }
+
+  private runOf(runId: string, boxName: string, at: number): BoxRun {
+    let run = this.runs.get(runId)
+    if (!run) {
+      run = {
+        runId,
+        boxName,
+        phase: "running",
+        startedAt: at,
+        lastSeenAt: this.clock(),
+        permits: 0,
+        denies: 0,
+      }
+      this.runs.set(runId, run)
+      for (const id of this.runs.keys()) {
+        if (this.runs.size <= MAX_RUNS) break
+        this.runs.delete(id)
+        this.removedRuns.add(id)
+      }
+    }
+    run.lastSeenAt = this.clock()
+    return run
+  }
+
+  private decide(run: BoxRun, id: string, record: OtlpRecord) {
+    const a = record.attributes
+    const decision: Decision = {
+      id,
+      runId: run.runId,
+      boxName: run.boxName,
+      at: record.at,
+      action: text(a["strands.box.policy.action"]) ?? "",
+      category: text(a["strands.box.policy.category"]) ?? "",
+      resource: text(a["strands.box.policy.resource"]) ?? "",
+      verdict: a["strands.box.policy.verdict"] === "permit" ? "permit" : "deny",
+      cause: text(a["strands.box.policy.cause"]) ?? "",
+      enforced: a["strands.box.policy.enforced"] !== false,
+      rule: text(a["strands.box.policy.rule"]) ?? "",
+      reason: text(a["strands.box.policy.reason"]),
+      description: text(a["strands.box.policy.description"]),
+      wouldDeny: texts(a["strands.box.policy.would_deny.ids"]),
+      host: text(a["server.address"])?.toLowerCase(),
+      port: count(a["server.port"]),
+      method: text(a["http.request.method"]),
+      file: text(a["file.path"]),
+      command: text(a["process.command"]),
+      commandArgs: texts(a["process.command_args"]),
+    }
+    if (decision.verdict === "permit") run.permits++
+    else run.denies++
+
+    this.decisions = [...this.decisions, decision].slice(-MAX_DECISIONS)
+    this.newDecisions = [...this.newDecisions, decision].slice(-MAX_DECISIONS)
+    // One HTTP call is two decisions, so a permitted connection waits for its request.
+    if (decision.host && (decision.method || decision.verdict === "deny")) {
+      this.visit(decision.host, decision.verdict)
+    }
+  }
+
+  private visit(host: string, verdict: Decision["verdict"]) {
+    const stat = this.hosts.get(host) ?? {
+      host,
+      permits: 0,
+      denies: 0,
+      lastSeenAt: 0,
+    }
+    if (verdict === "permit") stat.permits++
+    else stat.denies++
+    stat.lastSeenAt = this.clock()
+    this.hosts.delete(host)
+    this.hosts.set(host, stat)
+    trim(this.hosts, MAX_HOSTS)
+    this.changedHosts.add(host)
+  }
+
+  private control(run: BoxRun, a: Attributes, at: number) {
+    const outcome = text(a["strands.box.control.outcome"])
+    const subject = text(a["strands.box.control.subject"]) ?? ""
+    switch (text(a["strands.box.control.operation"])) {
+      case "box_started":
+        run.startedAt = at
+        run.phase = "starting"
+        break
+      case "workload_started":
+        run.phase = "running"
+        break
+      case "box_stopped":
+        run.phase = outcome === "ok" ? "stopped" : "failed"
+        break
+      case "policy_installed":
+        if (run.policy && run.policy.at > at) break
+        run.policy = {
+          subject,
+          digest: text(a["strands.box.control.digest"]),
+          enforcement:
+            a["strands.box.control.enforcement"] === "log_only"
+              ? "log_only"
+              : "enforce",
+          at,
+        }
+        run.refusal = undefined
+        break
+      case "policy_refused":
+        run.refusal = {
+          subject,
+          reason: text(a["strands.box.control.reason"]) ?? "",
+          at: this.clock(),
+        }
+        break
+    }
+  }
+
+  private expireEndedRuns() {
+    const cutoff = this.clock() - ENDED_RUN_TTL_MS
+    for (const run of this.runs.values()) {
+      const ended = run.phase === "stopped" || run.phase === "failed"
+      if (ended && run.lastSeenAt < cutoff) {
+        this.runs.delete(run.runId)
+        this.removedRuns.add(run.runId)
+      }
+    }
+  }
+}

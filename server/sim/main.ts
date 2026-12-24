@@ -1,0 +1,237 @@
+import { randomBytes } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
+
+import type { FleetSnapshot, Revision } from "../../src/shared/types.ts"
+import {
+  ControlPlane,
+  decisionRecord,
+  logsRequest,
+  tracesRequest,
+  type Batch,
+  type ControlInput,
+  type DecisionInput,
+} from "../box-records.ts"
+import { encodeProtobuf, type Signal } from "../otlp.ts"
+import { evaluate, parsePolicy, type Outcome } from "./dogwood.ts"
+import { ROSTER, type Act, type SimulatedBox } from "./roster.ts"
+
+const HUB = process.env.HUB_URL ?? "http://127.0.0.1:4318"
+const EXPORT_EVERY_MS = 250
+const between = (low: number, high: number) =>
+  low + Math.random() * (high - low)
+
+function pick(acts: Act[]): Act {
+  let roll = Math.random() * acts.reduce((sum, act) => sum + act.weight, 0)
+  return acts.find((act) => (roll -= act.weight) < 0) ?? acts[0]
+}
+
+class Box {
+  private readonly spec: SimulatedBox
+  private runId = ""
+  private plane = new ControlPlane()
+  private rules: ReturnType<typeof parsePolicy> = []
+  private batch: Batch = { policy: [], control: [] }
+  private flipped = false
+
+  constructor(spec: SimulatedBox) {
+    this.spec = spec
+  }
+
+  async live(current: () => Revision) {
+    for (;;) {
+      this.start(current())
+      const end = Date.now() + (this.spec.lifetimeMs ?? Infinity)
+      while (Date.now() < end) {
+        await sleep(between(500, 2600))
+        if (!this.spec.quiet) this.act(pick(this.spec.acts))
+      }
+      this.control({ operation: "box_stopped", subject: this.spec.boxName })
+      await sleep(4000)
+    }
+  }
+
+  async reload(revision: Revision) {
+    if (this.spec.quiet) return
+    await sleep(this.spec.reloadMs)
+    this.install(revision)
+  }
+
+  async export() {
+    if (this.batch.policy.length + this.batch.control.length === 0) return
+    const batch = this.batch
+    this.batch = { policy: [], control: [] }
+    const box = { boxName: this.spec.boxName, runId: this.runId }
+    await Promise.all([
+      post("logs", logsRequest(box, batch)),
+      post("traces", tracesRequest(box, batch)),
+    ])
+  }
+
+  private start(revision: Revision) {
+    this.runId = randomBytes(16).toString("hex")
+    this.plane = new ControlPlane()
+    this.flipped = false
+    this.control({ operation: "box_started", subject: this.spec.boxName })
+    this.install(revision)
+    this.control({ operation: "workload_started", subject: this.spec.boxName })
+  }
+
+  private install(revision: Revision) {
+    try {
+      this.rules = parsePolicy(revision.text)
+    } catch (error) {
+      this.control({
+        operation: "policy_refused",
+        outcome: "refused",
+        subject: revision.fileName,
+        reason: (error as Error).message,
+      })
+      return
+    }
+    this.control({
+      operation: "policy_installed",
+      subject: revision.fileName,
+      enforcement: this.spec.enforcement ?? "enforce",
+      digest: this.spec.digest ? revision.digest : undefined,
+    })
+  }
+
+  private control(input: ControlInput) {
+    this.batch.control.push(this.plane.record(input))
+  }
+
+  private act(act: Act) {
+    if (act.kind === "http") {
+      const address = { host: act.host, port: "443" }
+      const subject: DecisionInput["subject"] = [
+        ["server.address", act.host],
+        ["server.port", 443],
+      ]
+      const connected = this.decide(
+        "net:connect",
+        `${act.host}:443`,
+        address,
+        subject
+      )
+      if (!connected) return
+      this.decide(
+        "http:request",
+        `${act.host}:443${act.path}`,
+        { ...address, method: act.method, path: act.path },
+        [...subject, ["http.request.method", act.method]]
+      )
+    } else if (act.kind === "file") {
+      this.decide(act.action, act.path, { path: act.path }, [
+        ["file.path", act.path],
+      ])
+    } else {
+      this.decide("shell:exec", act.args.join(" "), { program: act.program }, [
+        ["process.command", act.program],
+        ["process.command_args", act.args],
+        ["process.working_directory", "~/project"],
+      ])
+    }
+  }
+
+  /** Records one decision and returns whether the action goes ahead. */
+  private decide(
+    action: string,
+    resource: string,
+    input: Record<string, string>,
+    subject: DecisionInput["subject"]
+  ): boolean {
+    const outcome: Outcome = evaluate(this.rules, action, input)
+    const applied =
+      outcome.verdict === "permit" || this.spec.enforcement !== "log_only"
+    this.batch.policy.push(
+      decisionRecord({
+        action,
+        resource,
+        ...outcome,
+        subject,
+        ...(applied
+          ? {}
+          : {
+              enforced: false,
+              firstFlip: !this.flipped,
+              wouldDeny: [outcome.rule],
+            }),
+      })
+    )
+    if (!applied) this.flipped = true
+    return outcome.verdict === "permit" || !applied
+  }
+}
+
+async function post(signal: Signal, request: object) {
+  const response = await fetch(`${HUB}/v1/${signal}`, {
+    method: "POST",
+    headers: { "content-type": "application/x-protobuf" },
+    body: encodeProtobuf(signal, request) as Uint8Array<ArrayBuffer>,
+  })
+  if (!response.ok) throw new Error(`hub answered ${response.status}`)
+}
+
+async function* hubEvents(): AsyncGenerator<Partial<FleetSnapshot>> {
+  const response = await fetch(`${HUB}/api/stream`)
+  if (!response.ok || !response.body)
+    throw new Error(`hub answered ${response.status}`)
+  let buffer = ""
+  for await (const chunk of response.body.pipeThrough(
+    new TextDecoderStream()
+  )) {
+    buffer += chunk
+    const events = buffer.split("\n\n")
+    buffer = events.pop() ?? ""
+    for (const event of events) {
+      const data = event.split("\n").find((line) => line.startsWith("data: "))
+      if (data) yield JSON.parse(data.slice(6))
+    }
+  }
+}
+
+const register = () =>
+  fetch(`${HUB}/api/profiles`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      profiles: ROSTER.map(({ boxName, agent, group }) => ({
+        boxName,
+        agent,
+        group,
+        simulated: true,
+      })),
+    }),
+  })
+
+let current: Revision | undefined
+const boxes = ROSTER.map((spec) => new Box(spec))
+
+function follow(revision: Revision) {
+  const first = current === undefined
+  current = revision
+  if (first) {
+    for (const box of boxes) void box.live(() => current!)
+    setInterval(() => {
+      for (const box of boxes) box.export().catch(() => undefined)
+    }, EXPORT_EVERY_MS)
+  } else {
+    for (const box of boxes) void box.reload(revision)
+  }
+}
+
+for (;;) {
+  try {
+    const events = hubEvents()
+    await register()
+    console.log(`sim: ${boxes.length} simulated boxes report to ${HUB}`)
+    for await (const event of events) {
+      const latest = event.revisions?.at(-1)
+      if (latest && latest.digest !== current?.digest) follow(latest)
+      else if (latest) current = latest
+    }
+  } catch {
+    // The hub restarts during development, so try again.
+  }
+  await sleep(1000)
+}

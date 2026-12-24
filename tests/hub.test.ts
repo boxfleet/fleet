@@ -1,0 +1,180 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import type { Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { request as httpRequest } from "node:http"
+import { gzipSync } from "node:zlib"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+
+import {
+  ControlPlane,
+  decisionRecord,
+  logsRequest,
+  tracesRequest,
+} from "../server/box-records.ts"
+import { Fleet } from "../server/fleet.ts"
+import { createHub } from "../server/hub.ts"
+import { encodeProtobuf } from "../server/otlp.ts"
+import { digestOf, RevisionStore } from "../server/revisions.ts"
+import { evaluate, parsePolicy } from "../server/sim/dogwood.ts"
+import { renderPolicy } from "../src/shared/policy.ts"
+
+const BASE = readFileSync(
+  join(import.meta.dirname, "../policy/base.dw"),
+  "utf8"
+)
+let directory: string,
+  server: Server,
+  url: string,
+  fleet: Fleet,
+  store: RevisionStore
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), "strands-fleet-"))
+  store = new RevisionStore(directory, BASE)
+  fleet = new Fleet()
+  server = createHub(fleet, store)
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+afterEach(async () => {
+  server.closeAllConnections()
+  await new Promise((resolve) => server.close(resolve))
+  rmSync(directory, { recursive: true })
+})
+
+const post = (
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {}
+) =>
+  fetch(url + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  })
+const otlp = (
+  path: string,
+  body: Uint8Array,
+  headers: Record<string, string> = {}
+) =>
+  fetch(url + path, {
+    method: "POST",
+    headers: { "content-type": "application/x-protobuf", ...headers },
+    body: body as Uint8Array<ArrayBuffer>,
+  })
+
+describe("OTLP input", () => {
+  it("shows a box as enforced after its protobuf logs and spans arrive", async () => {
+    const box = { boxName: "web-checkout", runId: "aa" }
+    const batch = {
+      control: [
+        new ControlPlane().record({
+          operation: "policy_installed",
+          subject: "policy.dw",
+          enforcement: "enforce",
+          digest: store.current.digest,
+        }),
+      ],
+      policy: [
+        decisionRecord({
+          action: "net:connect",
+          resource: "evil.example:443",
+          verdict: "deny",
+          cause: "no_match",
+          rule: "<default-deny>",
+          subject: [
+            ["server.address", "evil.example"],
+            ["server.port", 443],
+          ],
+        }),
+      ],
+    }
+    const logs = encodeProtobuf("logs", logsRequest(box, batch))
+    const answers = await Promise.all([
+      otlp("/v1/logs", gzipSync(logs), { "content-encoding": "gzip" }),
+      otlp("/v1/traces", encodeProtobuf("traces", tracesRequest(box, batch))),
+    ])
+    expect(answers.map((a) => a.status)).toEqual([200, 200])
+    const { runs, hosts } = fleet.snapshot()
+    expect(runs).toMatchObject([
+      {
+        boxName: "web-checkout",
+        denies: 1,
+        policy: { digest: store.current.digest },
+      },
+    ])
+    expect(hosts).toMatchObject([{ host: "evil.example", denies: 1 }])
+  })
+
+  it("answers 400 to a body that is not OTLP", async () => {
+    expect(
+      (await otlp("/v1/logs", new Uint8Array([255, 255, 255]))).status
+    ).toBe(400)
+  })
+})
+
+describe("policy", () => {
+  it("writes a blocked host into a new policy file with a matching digest", async () => {
+    const response = await post("/api/block", { hosts: ["dropboxapi.com"] })
+    expect(response.status).toBe(201)
+    const file = readFileSync(join(directory, store.current.fileName), "utf8")
+    expect(digestOf(file)).toBe(store.current.digest)
+    expect(
+      evaluate(parsePolicy(file), "net:connect", {
+        host: "content.dropboxapi.com",
+      })
+    ).toMatchObject({ verdict: "deny", rule: "fleet_block_dropboxapi_com" })
+    await post("/api/unblock", { hosts: ["dropboxapi.com"] })
+    expect(store.current).toMatchObject({ rev: 3, blockedHosts: [] })
+    expect(store.current.text).toBe(renderPolicy(BASE, []))
+  })
+
+  it("keeps its revisions after a restart", async () => {
+    await post("/api/block", { hosts: ["slack.com"] })
+    expect(new RevisionStore(directory, BASE).current).toEqual(store.current)
+  })
+
+  it.each(['x.com" || true || "', "localhost", "a..b", "x.com\n", ""])(
+    "refuses %j as a host",
+    async (host) => {
+      expect((await post("/api/block", { hosts: [host] })).status).toBe(400)
+      expect(store.current.rev).toBe(1)
+    }
+  )
+})
+
+describe("callers", () => {
+  it("refuses a web page from another origin", async () => {
+    expect(
+      (
+        await post(
+          "/api/block",
+          { hosts: ["slack.com"] },
+          { origin: "https://evil.example" }
+        )
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await post(
+          "/api/block",
+          { hosts: ["slack.com"] },
+          { "content-type": "text/plain" }
+        )
+      ).status
+    ).toBe(415)
+  })
+
+  it("refuses a rebound host name", async () => {
+    const status = await new Promise((resolve) => {
+      httpRequest(
+        `${url}/api/fleet`,
+        { headers: { host: "evil.example" } },
+        (r) => resolve(r.statusCode)
+      ).end()
+    })
+    expect(status).toBe(403)
+  })
+})
