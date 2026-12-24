@@ -8,6 +8,7 @@ export const LOCAL_ID = "local"
 
 export interface FleetBox {
   run: BoxRun
+  name: string
   agent: AgentKind
   group: string
   simulated: boolean
@@ -26,12 +27,16 @@ export interface Destination {
 export const desiredOf = (view: FleetView): Revision | undefined =>
   view.revisions.at(-1)
 
+export const nameOf = (view: FleetView, boxName: string): string =>
+  view.profiles.get(boxName)?.name ?? boxName
+
 export function boxesOf(view: FleetView): FleetBox[] {
   const desired = desiredOf(view)
   const boxes = [...view.runs.values()].map((run) => {
     const profile = view.profiles.get(run.boxName)
     return {
       run,
+      name: nameOf(view, run.boxName),
       agent: profile?.agent ?? "custom",
       group: profile?.group ?? "Unassigned",
       simulated: profile?.simulated ?? false,
@@ -40,8 +45,9 @@ export function boxesOf(view: FleetView): FleetBox[] {
   })
   return boxes.sort(
     (a, b) =>
+      Number(a.simulated) - Number(b.simulated) ||
       a.group.localeCompare(b.group) ||
-      a.run.boxName.localeCompare(b.run.boxName) ||
+      a.name.localeCompare(b.name) ||
       a.run.startedAt - b.run.startedAt
   )
 }

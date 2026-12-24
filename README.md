@@ -21,7 +21,21 @@ Open http://localhost:5188. `npm run dev` starts three processes:
 
 Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 
-## Connect a real box
+## Run a real box
+
+`npm run box` stands in for the Box Operator on one machine. It runs one real box, tests every new policy
+revision in a separate box that does nothing, and restarts the real box only when the policy loads. When Box
+refuses a policy, the real box keeps the last good one and the UI shows Box's error.
+
+1. Download Box v0.4.1 for your platform from its [releases](https://github.com/strands-agents/box/releases),
+   check the SHA-256, and unpack it so that the launcher is `.box/core/box`. Or pass `--box <path>`.
+2. Start the app with `npm run dev`.
+3. In a second terminal, run `npm run box`. Ctrl+C stops the box too.
+
+The agent in `examples/curl-agent` sends anonymous GET requests to six public hosts, one every five seconds.
+It uses no model and no credential. The example is written for macOS.
+
+## Connect your own box
 
 Add a telemetry target to `box.toml`:
 
@@ -29,12 +43,13 @@ Add a telemetry target to `box.toml`:
 [telemetry.fleet]
 kind        = "otlp"
 destination = "http://127.0.0.1:4318"
+headers     = { x-fleet-box = "checkout", x-fleet-group = "Payments", x-fleet-agent = "codex" }
 ```
 
-Point the box's policy at the current `.dw` file in `data/`. A box started from `strands-box run` loads a new
-policy the next time it starts.
+Box v0.4.1 reports a generated ID such as `box-91c423705e97f68e`, not the `name` in `box.toml`. The headers
+give the hub a name, a group and an agent type. `POST /api/profiles` does the same.
 
-Records carry no agent type or group. Send them to the hub with `POST /api/profiles`.
+Point the box's policy at the current `.dw` file in `data/`. A box loads a new policy the next time it starts.
 
 ## What the statuses mean
 
@@ -54,7 +69,8 @@ only the file name, so the hub gives every revision a unique file name, and the 
 - The hub does not validate Dogwood. A box refuses a policy that it cannot load.
 - Box does not resend failed exports, so counts can be low.
 - The hub has no authentication. It binds to loopback and rejects other Host and Origin values.
-- The format is pinned from Box source code, not from captured output of a running box.
+- Any local process can send records with any box name, so the names and counts are not proof of identity.
+- Tested with one real box, v0.4.1 on macOS. Linux, Kubernetes and the Box Operator are not tested.
 
 ## Tests
 
@@ -64,6 +80,8 @@ npm test
 
 `tests/fixtures/box-format-*.json` hold the record names and attributes taken from Box source. To pin another
 version, run `npx tsx scripts/pin-box-format.ts <git ref>`.
+
+`tests/fixtures/real-box-v0.4.1.jsonl` holds what a real Box v0.4.1 sent for five `curl` requests.
 
 ## Third-party files
 

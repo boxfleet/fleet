@@ -51,7 +51,7 @@ export function FleetTable({
                     onClick={() => onBox(box.run.runId)}
                     className="font-medium underline-offset-4 hover:underline"
                   >
-                    {box.run.boxName}
+                    {box.name}
                   </button>
                 </TableCell>
                 <TableCell>

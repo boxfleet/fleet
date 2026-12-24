@@ -24,6 +24,7 @@ import { AgentLogo, CoverageMark, LOCAL_SERVICE, ServiceLogo } from "./marks"
 
 const MAX_DESTINATIONS = 11
 const MAX_BOXES = 14
+const TILE_PX = 49
 const CALLOUT_MS = 1_900
 const MAX_CALLOUTS = 4
 
@@ -177,7 +178,11 @@ export function LiveMap({
   }
 
   return (
-    <div ref={stage} className="relative min-h-[600px] flex-1">
+    <div
+      ref={stage}
+      className="relative flex-1 shrink-0"
+      style={{ minHeight: Math.max(600, shown.length * TILE_PX + 24) }}
+    >
       <canvas
         ref={canvas}
         aria-hidden
@@ -220,7 +225,7 @@ export function LiveMap({
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">
-                      {box.run.boxName}
+                      {box.name}
                     </span>
                     <CoverageMark
                       coverage={box.coverage}

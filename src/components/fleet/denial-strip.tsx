@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { ageOf, destinationIdOf, summaryOf } from "@/lib/fleet-model"
+import { ageOf, destinationIdOf, nameOf, summaryOf } from "@/lib/fleet-model"
 import type { FleetView } from "@/lib/fleet-store"
 import type { Decision } from "@/shared/types"
 import { DecisionLogo, serviceById, VerdictMark } from "./marks"
@@ -20,7 +20,10 @@ export function DenialStrip({
     .reverse()
   const denials = held ?? latest
   return (
-    <section aria-label="Latest denials" className="border-t">
+    <section
+      aria-label="Latest denials"
+      className="sticky bottom-0 border-t bg-background"
+    >
       {denials.length === 0 ? (
         <p className="px-6 py-5 text-sm text-muted-foreground">
           No denials yet. Denied actions appear here.
@@ -48,7 +51,9 @@ export function DenialStrip({
                   </span>
                   <span className="flex gap-2 text-xs text-muted-foreground">
                     <VerdictMark decision={decision} />
-                    <span className="truncate">{decision.boxName}</span>
+                    <span className="truncate">
+                      {nameOf(view, decision.boxName)}
+                    </span>
                     <span className="ml-auto whitespace-nowrap tabular-nums">
                       {ageOf(decision.at, view.now)}
                     </span>

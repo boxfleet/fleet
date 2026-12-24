@@ -10,7 +10,12 @@ import { isBlockableHost } from "../src/shared/policy.ts"
 import { AGENTS } from "../src/shared/services.ts"
 import type { AgentKind, BoxProfile } from "../src/shared/types.ts"
 import type { Fleet } from "./fleet.ts"
-import { decodeJson, decodeProtobuf, type Signal } from "./otlp.ts"
+import {
+  decodeJson,
+  decodeProtobuf,
+  type OtlpRecord,
+  type Signal,
+} from "./otlp.ts"
 import type { RevisionStore } from "./revisions.ts"
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
@@ -84,25 +89,53 @@ function hostsIn(body: Record<string, unknown>): string[] {
 }
 
 function profileIn(value: unknown): BoxProfile {
-  const { boxName, agent, group, simulated } = (value ?? {}) as Record<
+  const { boxName, name, agent, group, simulated } = (value ?? {}) as Record<
     string,
     unknown
   >
   if (
     typeof boxName !== "string" ||
+    typeof name !== "string" ||
     typeof group !== "string" ||
     !Object.hasOwn(AGENTS, String(agent))
   ) {
     throw new HttpError(
       400,
-      "A profile needs `boxName`, `group` and a known `agent`."
+      "A profile needs `boxName`, `name`, `group` and a known `agent`."
     )
   }
   return {
     boxName,
+    name,
     group,
     agent: agent as AgentKind,
     simulated: simulated === true,
+  }
+}
+
+/** The operator sets these headers on a box's telemetry target, where the agent cannot change them. */
+function registerSender(
+  fleet: Fleet,
+  headers: IncomingMessage["headers"],
+  records: OtlpRecord[]
+) {
+  const header = (key: string) => {
+    const value = headers[key]
+    return typeof value === "string" ? value.slice(0, 64) : undefined
+  }
+  const name = header("x-fleet-box")
+  if (!name) return
+  const agent = header("x-fleet-agent") ?? ""
+  const ids = new Set(records.map((r) => r.resource["strands.box.name"]))
+  for (const boxName of ids) {
+    if (typeof boxName !== "string") continue
+    fleet.register({
+      boxName,
+      name,
+      group: header("x-fleet-group") ?? "Unassigned",
+      agent: Object.hasOwn(AGENTS, agent) ? (agent as AgentKind) : "custom",
+      simulated: false,
+    })
   }
 }
 
@@ -141,6 +174,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
       throw new HttpError(400, "The body is not an OTLP request.")
     }
     fleet.ingest(records)
+    registerSender(fleet, request.headers, records)
     // An empty message is a full success in both OTLP encodings.
     response.writeHead(200, {
       "content-type": json ? "application/json" : "application/x-protobuf",
@@ -186,6 +220,18 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
           throw new HttpError(400, "Send `profiles`, a list.")
         profiles.map(profileIn).forEach((profile) => fleet.register(profile))
         return send(response, 200, { registered: profiles.length })
+      }
+      case "POST /api/refusals": {
+        const { box, fileName, reason } = await readJson(request)
+        if (typeof box !== "string" || typeof reason !== "string")
+          throw new HttpError(400, "Send `box`, `fileName` and `reason`.")
+        // A late report about an earlier policy says nothing about the current one.
+        const isCurrent = fileName === store.current.fileName
+        return send(response, 200, {
+          recorded: isCurrent
+            ? fleet.refuse(box, fileName, reason.slice(0, 1000))
+            : 0,
+        })
       }
       case "POST /api/block": {
         const hosts = hostsIn(await readJson(request))

@@ -118,7 +118,7 @@ export function PolicyView({
               key={box.run.runId}
               className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
             >
-              <span className="truncate">{box.run.boxName}</span>
+              <span className="truncate">{box.name}</span>
               <CoverageMark
                 coverage={box.coverage}
                 className="text-xs text-muted-foreground"

@@ -49,9 +49,10 @@ export interface BoxRun {
 export type AgentKind =
   "claude-code" | "codex" | "cursor" | "strands" | "custom"
 
-/** What the operator tells the hub about a box, because Box telemetry carries neither field. */
+/** What the operator tells the hub about a box. Box telemetry carries only a generated ID. */
 export interface BoxProfile {
   boxName: string
+  name: string
   agent: AgentKind
   group: string
   simulated: boolean

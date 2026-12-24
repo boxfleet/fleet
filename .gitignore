@@ -25,3 +25,4 @@ dist-ssr
 
 # Policy revisions the hub writes
 data
+.box

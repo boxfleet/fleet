@@ -10,7 +10,10 @@ export type Act =
       weight: number
     }
 
-export interface SimulatedBox extends Omit<BoxProfile, "simulated"> {
+export interface SimulatedBox extends Omit<
+  BoxProfile,
+  "simulated" | "boxName"
+> {
   acts: Act[]
   enforcement?: Enforcement
   /** Reports a policy digest. Box v0.4.1 does not, and the main branch does. */
@@ -52,7 +55,7 @@ const work = [
 
 export const ROSTER: SimulatedBox[] = [
   {
-    boxName: "web-checkout",
+    name: "web-checkout",
     agent: "claude-code",
     group: "Platform",
     digest: true,
@@ -66,7 +69,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "api-migration",
+    name: "api-migration",
     agent: "codex",
     group: "Platform",
     digest: true,
@@ -79,7 +82,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "ci-fixer",
+    name: "ci-fixer",
     agent: "strands",
     group: "CI",
     digest: true,
@@ -93,7 +96,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "release-notes",
+    name: "release-notes",
     agent: "strands",
     group: "CI",
     reloadMs: 2700,
@@ -105,7 +108,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "mobile-refactor",
+    name: "mobile-refactor",
     agent: "cursor",
     group: "Mobile",
     digest: true,
@@ -118,7 +121,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "billing-tests",
+    name: "billing-tests",
     agent: "claude-code",
     group: "Payments",
     digest: true,
@@ -131,7 +134,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "model-scout",
+    name: "model-scout",
     agent: "strands",
     group: "Research",
     reloadMs: 4600,
@@ -143,7 +146,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "notebook-runner",
+    name: "notebook-runner",
     agent: "custom",
     group: "Research",
     digest: true,
@@ -157,7 +160,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "support-triage",
+    name: "support-triage",
     agent: "strands",
     group: "Support",
     digest: true,
@@ -170,7 +173,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "docs-writer",
+    name: "docs-writer",
     agent: "claude-code",
     group: "Docs",
     reloadMs: 6700,
@@ -183,7 +186,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "dependency-audit",
+    name: "dependency-audit",
     agent: "codex",
     group: "Security",
     digest: true,
@@ -196,7 +199,7 @@ export const ROSTER: SimulatedBox[] = [
     ],
   },
   {
-    boxName: "nightly-index",
+    name: "nightly-index",
     agent: "custom",
     group: "Data",
     digest: true,

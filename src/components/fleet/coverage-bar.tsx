@@ -47,7 +47,7 @@ export function CoverageBar({ boxes }: { boxes: FleetBox[] }) {
               }
             />
             <TooltipContent>
-              {box.run.boxName}: {COVERAGE_LABEL[box.coverage]}
+              {box.name}: {COVERAGE_LABEL[box.coverage]}
             </TooltipContent>
           </Tooltip>
         ))}

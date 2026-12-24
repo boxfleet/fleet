@@ -65,6 +65,13 @@ const otlp = (
     body: body as Uint8Array<ArrayBuffer>,
   })
 
+const [REAL_LOGS] = readFileSync(
+  join(import.meta.dirname, "fixtures/real-box-v0.4.1.jsonl"),
+  "utf8"
+).split("\n")
+const postRealBox = (headers: Record<string, string>) =>
+  post("/v1/logs", JSON.parse(REAL_LOGS), headers)
+
 describe("OTLP input", () => {
   it("shows a box as enforced after its protobuf logs and spans arrive", async () => {
     const box = { boxName: "web-checkout", runId: "aa" }
@@ -108,10 +115,68 @@ describe("OTLP input", () => {
     expect(hosts).toMatchObject([{ host: "evil.example", denies: 1 }])
   })
 
+  it("names a box from the headers that its operator set", async () => {
+    await postRealBox({
+      "x-fleet-box": "checkout",
+      "x-fleet-group": "Payments",
+      "x-fleet-agent": "codex",
+    })
+    expect(fleet.snapshot().profiles).toEqual([
+      {
+        boxName: "box-91c423705e97f68e",
+        name: "checkout",
+        group: "Payments",
+        agent: "codex",
+        simulated: false,
+      },
+    ])
+  })
+
   it("answers 400 to a body that is not OTLP", async () => {
     expect(
       (await otlp("/v1/logs", new Uint8Array([255, 255, 255]))).status
     ).toBe(400)
+  })
+})
+
+describe("refusals", () => {
+  const reason = "unexpected end of input"
+
+  it("ignores a refusal of an earlier policy", async () => {
+    await postRealBox({ "x-fleet-box": "checkout" })
+    const response = await post("/api/refusals", {
+      box: "checkout",
+      fileName: "fleet-r0-00000000.dw",
+      reason,
+    })
+    expect(await response.json()).toEqual({ recorded: 0 })
+  })
+
+  it("marks the running box that the operator names", async () => {
+    const box = { boxName: "box-0123456789abcdef", runId: "aa" }
+    const control = new ControlPlane()
+    const batch = {
+      policy: [],
+      control: [
+        control.record({ operation: "box_started", subject: box.boxName }),
+        control.record({ operation: "workload_started", subject: box.boxName }),
+      ],
+    }
+    await otlp("/v1/logs", encodeProtobuf("logs", logsRequest(box, batch)), {
+      "x-fleet-box": "checkout",
+    })
+    const { fileName } = store.current
+    const response = await post("/api/refusals", {
+      box: "checkout",
+      fileName,
+      reason,
+    })
+    expect(await response.json()).toEqual({ recorded: 1 })
+    expect(fleet.snapshot().runs[0].refusal).toEqual({
+      subject: fileName,
+      reason,
+      at: expect.any(Number),
+    })
   })
 })
 

@@ -15,7 +15,8 @@ export default function App() {
   const view = useFleet()
   const [selection, setSelection] = useState<Selection>()
   const boxes = useMemo(() => boxesOf(view), [view])
-  const simulated = boxes.filter((box) => box.simulated).length
+  const live = boxes.filter((box) => box.coverage !== "ended")
+  const simulated = live.filter((box) => box.simulated).length
   const openBox = (runId: string) => setSelection({ kind: "box", runId })
 
   return (
@@ -32,7 +33,7 @@ export default function App() {
         </TabsList>
         {simulated > 0 && (
           <Badge variant="outline">
-            {simulated === boxes.length
+            {simulated === live.length
               ? "Simulated fleet"
               : `${simulated} simulated`}
           </Badge>
@@ -49,7 +50,10 @@ export default function App() {
         <Empty connected={view.connected} />
       ) : (
         <>
-          <TabsContent value="live" className="flex min-h-0 flex-1 flex-col">
+          <TabsContent
+            value="live"
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+          >
             <LiveMap
               view={view}
               boxes={boxes}

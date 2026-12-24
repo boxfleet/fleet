@@ -1,0 +1,18 @@
+# fleet-runner fills the {{...}} values and writes the result to .box/run/<name>/.
+name = {{name}}
+box_dir = {{box_dir}}
+policy = {{policy}}
+
+[agent]
+command = ["/bin/bash", "--noprofile", "--norc", {{agent_script}}]
+workspace = {{workspace}}
+env = { PATH = "/usr/bin:/bin", HOME = {{workspace}} }
+
+[agent.filesystem]
+read_file = [{{agent_script}}, "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem"]
+exec = ["/usr/bin/curl", "/bin/sleep"]
+
+[telemetry.fleet]
+kind = "otlp"
+destination = {{hub}}
+headers = { x-fleet-box = {{name}}, x-fleet-group = {{group}}, x-fleet-agent = {{agent}} }

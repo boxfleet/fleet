@@ -14,6 +14,7 @@ import {
   ageOf,
   COVERAGE_MEANING,
   destinationIdOf,
+  nameOf,
   destinationsOf,
   desiredOf,
   summaryOf,
@@ -123,7 +124,7 @@ function BoxDetail({
     <>
       <SheetHeader>
         <SheetTitle className="flex items-center gap-3 text-lg">
-          <AgentLogo agent={box.agent} /> {run.boxName}
+          <AgentLogo agent={box.agent} /> {box.name}
         </SheetTitle>
         <SheetDescription>
           {AGENTS[box.agent].name}, {box.group}
@@ -161,6 +162,9 @@ function BoxDetail({
             </span>
           </Fact>
           <Fact name="Last record">{ageOf(run.lastSeenAt, view.now)}</Fact>
+          <Fact name="Box ID">
+            <span className="font-mono text-xs">{run.boxName}</span>
+          </Fact>
           <Fact name="Run">
             <span className="font-mono text-xs">{run.runId}</span>
           </Fact>
@@ -305,7 +309,7 @@ function DecisionDetail({
               variant="secondary"
               onClick={() => onSelect({ kind: "box", runId: decision.runId })}
             >
-              Open {decision.boxName}
+              Open {nameOf(view, decision.boxName)}
             </Button>
           )}
           {decision.host && (

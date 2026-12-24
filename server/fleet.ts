@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util"
+
 import type {
   BoxProfile,
   BoxRun,
@@ -84,8 +86,22 @@ export class Fleet {
   }
 
   register(profile: BoxProfile) {
+    if (isDeepStrictEqual(this.profiles.get(profile.boxName), profile)) return
     this.profiles.set(profile.boxName, profile)
     this.changedProfiles.add(profile.boxName)
+  }
+
+  /** Records a refusal that the operator saw, because Box exits before it can report one. */
+  refuse(name: string, subject: string, reason: string): number {
+    const live = [...this.runs.values()].filter(
+      (run) =>
+        this.profiles.get(run.boxName)?.name === name && run.phase === "running"
+    )
+    for (const run of live) {
+      run.refusal = { subject, reason, at: this.clock() }
+      this.changedRuns.add(run.runId)
+    }
+    return live.length
   }
 
   publish(revision: Revision) {

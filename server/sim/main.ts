@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 
 import type { FleetSnapshot, Revision } from "../../src/shared/types.ts"
@@ -25,8 +25,13 @@ function pick(acts: Act[]): Act {
   return acts.find((act) => (roll -= act.weight) < 0) ?? acts[0]
 }
 
+/** Box reports a generated ID in this form instead of the name in `box.toml`. */
+const idOf = ({ name }: SimulatedBox) =>
+  `box-${createHash("sha256").update(name).digest("hex").slice(0, 16)}`
+
 class Box {
   private readonly spec: SimulatedBox
+  private readonly id: string
   private runId = ""
   private plane = new ControlPlane()
   private rules: ReturnType<typeof parsePolicy> = []
@@ -35,6 +40,7 @@ class Box {
 
   constructor(spec: SimulatedBox) {
     this.spec = spec
+    this.id = idOf(spec)
   }
 
   async live(current: () => Revision) {
@@ -45,7 +51,7 @@ class Box {
         await sleep(between(500, 2600))
         if (!this.spec.quiet) this.act(pick(this.spec.acts))
       }
-      this.control({ operation: "box_stopped", subject: this.spec.boxName })
+      this.control({ operation: "box_stopped", subject: this.id })
       await sleep(4000)
     }
   }
@@ -60,7 +66,7 @@ class Box {
     if (this.batch.policy.length + this.batch.control.length === 0) return
     const batch = this.batch
     this.batch = { policy: [], control: [] }
-    const box = { boxName: this.spec.boxName, runId: this.runId }
+    const box = { boxName: this.id, runId: this.runId }
     await Promise.all([
       post("logs", logsRequest(box, batch)),
       post("traces", tracesRequest(box, batch)),
@@ -71,9 +77,9 @@ class Box {
     this.runId = randomBytes(16).toString("hex")
     this.plane = new ControlPlane()
     this.flipped = false
-    this.control({ operation: "box_started", subject: this.spec.boxName })
+    this.control({ operation: "box_started", subject: this.id })
     this.install(revision)
-    this.control({ operation: "workload_started", subject: this.spec.boxName })
+    this.control({ operation: "workload_started", subject: this.id })
   }
 
   private install(revision: Revision) {
@@ -195,10 +201,11 @@ const register = () =>
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      profiles: ROSTER.map(({ boxName, agent, group }) => ({
-        boxName,
-        agent,
-        group,
+      profiles: ROSTER.map((spec) => ({
+        boxName: idOf(spec),
+        name: spec.name,
+        agent: spec.agent,
+        group: spec.group,
         simulated: true,
       })),
     }),
