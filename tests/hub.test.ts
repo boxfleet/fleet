@@ -14,12 +14,12 @@ import {
   tracesRequest,
 } from "../server/box-records.ts"
 import { Fleet } from "../server/fleet.ts"
+import { hubEvents } from "../server/hub-events.ts"
 import { createHub } from "../server/hub.ts"
 import { encodeProtobuf } from "../server/otlp.ts"
 import { digestOf, RevisionStore } from "../server/revisions.ts"
 import { evaluate, parsePolicy } from "../src/shared/dogwood.ts"
 import { renderPolicy } from "../src/shared/policy.ts"
-import { ATTACK } from "../src/shared/scenario.ts"
 
 const BASE = readFileSync(
   join(import.meta.dirname, "../policy/base.dw"),
@@ -226,18 +226,35 @@ describe("policy", () => {
 })
 
 describe("the attack demo", () => {
-  it("runs only when the simulated fleet is there to play it", async () => {
-    expect((await post("/api/attack", {})).status).toBe(409)
-    fleet.register({
-      boxName: "sim-docs",
-      name: ATTACK.box,
-      group: "Docs",
-      agent: "claude-code",
-      simulated: true,
-    })
-    expect((await post("/api/attack", {})).status).toBe(202)
+  const attack = (box: string) => post("/api/attack", { box })
+
+  it("refuses a box that nobody plays", async () => {
+    const plays = hubEvents(url, ["docs-writer"])
+    await plays.next()
+    expect((await attack("web-checkout")).status).toBe(409)
+    await plays.return(undefined)
+  })
+
+  it("tells only the caller that plays the box", async () => {
+    const [plays, other] = [
+      hubEvents(url, ["docs-writer", "ci-fixer"]),
+      hubEvents(url, ["real-box"]),
+    ]
+    await Promise.all([plays.next(), other.next()])
+    expect((await attack("ci-fixer")).status).toBe(202)
+    await attack("real-box")
+    expect(await nextAttack(plays)).toEqual({ box: "ci-fixer" })
+    expect(await nextAttack(other)).toEqual({ box: "real-box" })
+    await Promise.all([plays.return(undefined), other.return(undefined)])
   })
 })
+
+async function nextAttack(events: ReturnType<typeof hubEvents>) {
+  for (;;) {
+    const { value, done } = await events.next()
+    if (done || value.name === "attack") return value?.data
+  }
+}
 
 describe("callers", () => {
   it("refuses a web page from another origin", async () => {

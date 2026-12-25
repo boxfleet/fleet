@@ -173,6 +173,7 @@ export const unblockHosts = (hosts: string[]) => send("/api/unblock", { hosts })
 export const allowHosts = (hosts: string[]) => send("/api/allow", { hosts })
 export const disallowHosts = (hosts: string[]) =>
   send("/api/disallow", { hosts })
-export const startAttack = () => send<{ startedAt: number }>("/api/attack", {})
+export const startAttack = (box: string) =>
+  send<{ startedAt: number }>("/api/attack", { box })
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })

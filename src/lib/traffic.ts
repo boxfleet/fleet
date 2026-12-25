@@ -26,6 +26,12 @@ export interface Lane {
   look: "normal" | "focus" | "faint" | "ghost"
 }
 
+export interface MapTrail {
+  from: string
+  to: string
+  isStopped: boolean
+}
+
 interface Flight {
   decision: Decision
   to: string
@@ -75,6 +81,7 @@ function curve(context: CanvasRenderingContext2D, from: Point, to: Point) {
 export class TrafficRenderer {
   private flights: Flight[] = []
   private lanes: Lane[] = []
+  private trails: MapTrail[] = []
   private layout: Layout | undefined
   private frame = 0
   private readonly context: CanvasRenderingContext2D
@@ -113,6 +120,10 @@ export class TrafficRenderer {
 
   setLanes(lanes: Lane[]) {
     this.lanes = lanes
+  }
+
+  setTrails(trails: MapTrail[]) {
+    this.trails = trails
   }
 
   launch(
@@ -184,6 +195,7 @@ export class TrafficRenderer {
     if (!layout) return
     context.clearRect(0, 0, layout.width, layout.height)
     this.drawLanes()
+    this.drawTrails()
     this.flights = this.flights.filter((flight) => {
       const life = flight.fate === "stop" ? LEG_MS + BURST_MS : LEG_MS * 2 + 250
       return now - flight.startAt < life
@@ -206,15 +218,50 @@ export class TrafficRenderer {
       curve(context, ends.start, ends.gate)
       if (!isStopped) curve(context, ends.gate, ends.end)
       context.stroke()
-      if (look !== "ghost") continue
-      context.lineWidth = 1
-      context.globalAlpha = 0.45
-      context.setLineDash([3, 6])
-      context.beginPath()
-      curve(context, ends.gate, ends.end)
-      context.stroke()
-      context.setLineDash([])
+      if (look === "ghost" || (closed && look === "focus"))
+        this.drawPlanned(ends)
     }
+  }
+
+  private drawPlanned({ gate, end }: { gate: Point; end: Point }) {
+    const { context } = this
+    context.lineWidth = 1
+    context.globalAlpha = 0.45
+    context.setLineDash([3, 6])
+    context.beginPath()
+    curve(context, gate, end)
+    context.stroke()
+    context.setLineDash([])
+  }
+
+  private drawTrails() {
+    const { context } = this
+    for (const { from, to, isStopped } of this.trails) {
+      const ends = this.ends(from, to)
+      if (!ends) continue
+      context.strokeStyle = isStopped ? COLORS.stop : COLORS.leak
+      context.lineWidth = 2.5
+      context.globalAlpha = 0.95
+      context.beginPath()
+      curve(context, ends.start, ends.gate)
+      if (!isStopped) curve(context, ends.gate, ends.end)
+      context.stroke()
+      if (!isStopped) continue
+      this.drawPlanned(ends)
+      context.globalAlpha = 1
+      context.lineWidth = 2.5
+      this.drawCross(ends.gate)
+    }
+  }
+
+  private drawCross({ x, y }: Point) {
+    const { context } = this
+    context.beginPath()
+    context.moveTo(x - 5, y - 5)
+    context.lineTo(x + 5, y + 5)
+    context.moveTo(x + 5, y - 5)
+    context.lineTo(x - 5, y + 5)
+    context.stroke()
   }
 
   private drawFlight(flight: Flight, now: number) {
@@ -291,11 +338,6 @@ export class TrafficRenderer {
     // The cross says "denied" without the colour.
     context.globalAlpha = 1 - t ** 3
     context.lineWidth = 2.5
-    context.beginPath()
-    context.moveTo(at.x - 5, at.y - 5)
-    context.lineTo(at.x + 5, at.y + 5)
-    context.moveTo(at.x + 5, at.y - 5)
-    context.lineTo(at.x - 5, at.y + 5)
-    context.stroke()
+    this.drawCross(at)
   }
 }

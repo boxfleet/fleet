@@ -1,9 +1,9 @@
-import { Box, Map as MapIcon, Skull } from "lucide-react"
+import { Box, Map as MapIcon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
-import { lazy, Suspense, useMemo, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
-import { AttackPanel } from "@/components/fleet/attack-panel"
+import { AttackMenu } from "@/components/fleet/attack-menu"
 import { BlockPreview } from "@/components/fleet/block-preview"
 import { BlockedView } from "@/components/fleet/blocked-view"
 import { CoverageBar } from "@/components/fleet/coverage-bar"
@@ -13,8 +13,8 @@ import { FleetTable } from "@/components/fleet/fleet-table"
 import { LiveMap } from "@/components/fleet/live-map"
 import { PolicyView } from "@/components/fleet/policy-view"
 import { SceneBoundary } from "@/components/fleet/scene-boundary"
+import { StoryBar, StoryCaption, StoryPanel } from "@/components/fleet/story"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
@@ -25,23 +25,24 @@ import {
   type Filter,
   type Tab,
 } from "@/lib/filter"
-import { boxesOf, desiredOf } from "@/lib/fleet-model"
-import { startAttack, useFleet } from "@/lib/fleet-store"
+import { boxesOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
+import { useFleet } from "@/lib/fleet-store"
 import { flowsOf } from "@/lib/flows"
+import { castOf, useStory } from "@/lib/story"
 import { cn } from "@/lib/utils"
-import { ATTACK } from "@/shared/scenario"
 import { TREND_MINUTES, totalAt } from "@/shared/trend"
 
 const FleetScene = lazy(() => import("@/components/scene/fleet-scene"))
 
 export default function App() {
   const view = useFleet()
-  const [{ tab, scene, filter }, go] = usePlace()
+  const [{ tab, scene, filter: chosenFilter }, go] = usePlace()
   const [selection, setSelection] = useState<Selection>()
   const [slots, setSlots] = useState<string[]>([])
   const [preview, setPreview] = useState<string>()
   const [rule, setRule] = useState<string>()
-  const [attack, setAttack] = useState<{ run: number; before: Filter }>()
+  const [isCameraFree, setCameraFree] = useState(false)
+  const { story, play, end } = useStory(toast.error)
 
   const boxes = useMemo(() => boxesOf(view), [view])
   const flows = useMemo(() => flowsOf(view, boxes), [view, boxes])
@@ -60,22 +61,34 @@ export default function App() {
     go({ tab: "policy" })
   }
 
-  async function play() {
-    try {
-      await startAttack()
-      setPreview(undefined)
-      setAttack({ run: Date.now(), before: attack?.before ?? filter })
-      setFilter({ ...NO_FILTER, boxes: [ATTACK.box] })
-    } catch (error) {
-      toast.error((error as Error).message)
-    }
+  const isPlaying = !!story
+  useEffect(() => {
+    if (!isPlaying) return
+    const release = (event: KeyboardEvent) =>
+      event.key === "Escape" && setCameraFree(true)
+    window.addEventListener("keydown", release)
+    return () => window.removeEventListener("keydown", release)
+  }, [isPlaying])
+
+  function attack(box: FleetBox) {
+    setPreview(undefined)
+    setCameraFree(false)
+    void play(castOf(boxes, box))
   }
 
-  function endAttack() {
-    if (attack) setFilter(attack.before)
-    setAttack(undefined)
-  }
-
+  const filter = useMemo(
+    () =>
+      story
+        ? {
+            ...NO_FILTER,
+            boxes:
+              story.phase === "verdict"
+                ? story.scenes.map(({ box }) => box)
+                : [story.scenes[story.now].box],
+          }
+        : chosenFilter,
+    [story, chosenFilter]
+  )
   const matched = flows.filter(({ box, app, denies }) =>
     accepts(filter, { ...box, app, denied: denies > 0 })
   )
@@ -88,14 +101,33 @@ export default function App() {
     flows,
     desired: desiredOf(view),
     filter,
+    story,
     preview,
     onFocusBox: (name: string) =>
-      setFilter({ ...filter, boxes: toggled(filter.boxes, name) }),
+      !story && setFilter({ ...filter, boxes: toggled(filter.boxes, name) }),
     onFocusApp: (id: string) =>
-      setFilter({ ...filter, apps: toggled(filter.apps, id) }),
+      !story && setFilter({ ...filter, apps: toggled(filter.apps, id) }),
     onBox: openBox,
     onDestination: openApp,
   }
+
+  const isTelling = !!story && story.phase !== "verdict"
+  const viewToggle = (
+    <ToggleGroup
+      aria-label="View"
+      variant="outline"
+      spacing={0}
+      value={[scene ? "3d" : "map"]}
+      onValueChange={([value]) => value && go({ scene: value === "3d" })}
+    >
+      <ToggleGroupItem value="map">
+        <MapIcon aria-hidden /> Map
+      </ToggleGroupItem>
+      <ToggleGroupItem value="3d">
+        <Box aria-hidden /> 3D
+      </ToggleGroupItem>
+    </ToggleGroup>
+  )
 
   return (
     <Tabs
@@ -147,7 +179,11 @@ export default function App() {
             value="live"
             className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
           >
-            {preview ? (
+            {story ? (
+              <StoryBar story={story} onEnd={end}>
+                {viewToggle}
+              </StoryBar>
+            ) : preview ? (
               <BlockPreview
                 key={preview}
                 app={preview}
@@ -167,27 +203,8 @@ export default function App() {
                     : `${calls.toLocaleString()} calls, ${denied.toLocaleString()} denied`}{" "}
                   in {TREND_MINUTES} min
                 </p>
-                {simulated > 0 && (
-                  <Button variant="outline" onClick={play} disabled={!!attack}>
-                    <Skull aria-hidden /> Simulate an attack
-                  </Button>
-                )}
-                <ToggleGroup
-                  aria-label="View"
-                  variant="outline"
-                  spacing={0}
-                  value={[scene ? "3d" : "map"]}
-                  onValueChange={([value]) =>
-                    value && go({ scene: value === "3d" })
-                  }
-                >
-                  <ToggleGroupItem value="map">
-                    <MapIcon aria-hidden /> Map
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="3d">
-                    <Box aria-hidden /> 3D
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                <AttackMenu boxes={live} onPick={attack} />
+                {viewToggle}
               </FilterBar>
             )}
             {scene ? (
@@ -199,7 +216,13 @@ export default function App() {
                     </p>
                   }
                 >
-                  <FleetScene {...map} slots={slots} onSlots={setSlots} />
+                  <FleetScene
+                    {...map}
+                    isCameraFree={isCameraFree}
+                    onCameraFree={() => setCameraFree(true)}
+                    slots={slots}
+                    onSlots={setSlots}
+                  />
                 </Suspense>
               </SceneBoundary>
             ) : (
@@ -214,23 +237,27 @@ export default function App() {
             )}
             <div
               className={cn(
-                "pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 *:pointer-events-auto xl:left-1/2",
-                scene ? "xl:justify-end xl:pr-6" : "xl:justify-start xl:pl-10"
+                "pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 *:pointer-events-auto",
+                scene
+                  ? isTelling
+                    ? "bottom-8"
+                    : "xl:justify-end xl:pr-6"
+                  : "xl:left-1/2 xl:justify-start xl:pl-10"
               )}
             >
-              <AnimatePresence>
-                {attack && (
-                  <AttackPanel
-                    key={attack.run}
-                    run={attack.run}
-                    boxName={
-                      [...view.profiles.values()].find(
-                        ({ name }) => name === ATTACK.box
-                      )?.boxName
-                    }
-                    onClose={endAttack}
-                  />
-                )}
+              <AnimatePresence mode="wait">
+                {story &&
+                  (scene && isTelling ? (
+                    <StoryCaption
+                      key="caption"
+                      story={story}
+                      boxes={boxes}
+                      isCameraFree={isCameraFree}
+                      onFollow={() => setCameraFree(false)}
+                    />
+                  ) : (
+                    <StoryPanel key="panel" story={story} boxes={boxes} />
+                  ))}
               </AnimatePresence>
             </div>
           </TabsContent>
@@ -238,7 +265,7 @@ export default function App() {
             <BlockedView
               view={view}
               boxes={live}
-              filter={filter}
+              filter={chosenFilter}
               onFilter={setFilter}
               onDecision={(decision) =>
                 setSelection({ kind: "decision", decision })
