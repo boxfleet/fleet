@@ -6,11 +6,13 @@ import type {
   BoxRun,
   Decision,
   Denial,
+  Finding,
   FleetDelta,
   FleetSnapshot,
   HostStat,
   Revision,
   Route,
+  Sensor,
 } from "@/shared/types"
 
 const MAX_DECISIONS = 400
@@ -31,6 +33,8 @@ export interface FleetView {
   ruleHits: Map<string, number>
   decisions: Decision[]
   revisions: Revision[]
+  findings: Map<string, Finding>
+  sensors: Map<string, Sensor>
 }
 
 let view: FleetView = {
@@ -45,6 +49,8 @@ let view: FleetView = {
   ruleHits: new Map(),
   decisions: [],
   revisions: [],
+  findings: new Map(),
+  sensors: new Map(),
 }
 /** The hub's clock minus ours, so ages stay right when the two machines disagree. */
 let skew = 0
@@ -93,6 +99,8 @@ function openStream() {
       ruleHits: new Map(snapshot.ruleHits.map((r) => [r.rule, r.hits])),
       decisions: snapshot.decisions,
       revisions: snapshot.revisions,
+      findings: merged(new Map(), snapshot.findings ?? [], (f) => f.id),
+      sensors: merged(new Map(), snapshot.sensors ?? [], (s) => s.node),
     })
   })
   stream.addEventListener("delta", (event) => {
@@ -115,6 +123,8 @@ function openStream() {
         : view.ruleHits,
       decisions: [...view.decisions, ...delta.decisions].slice(-MAX_DECISIONS),
       revisions: [...view.revisions, ...delta.revisions],
+      findings: merged(view.findings, delta.findings ?? [], (f) => f.id),
+      sensors: merged(view.sensors, delta.sensors ?? [], (s) => s.node),
     })
     decisionListeners.forEach((listener) => listener(delta.decisions))
   })

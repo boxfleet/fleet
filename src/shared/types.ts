@@ -46,6 +46,15 @@ export interface BoxRun {
   refusal?: { subject: string; reason: string; at: number }
   permits: number
   denies: number
+  /** Known when a sensor sees the box. */
+  network?: PodPlace
+}
+
+/** Where a sensor sees a box. */
+export interface PodPlace {
+  node: string
+  namespace: string
+  pod: string
 }
 
 export type AgentKind =
@@ -94,6 +103,43 @@ export interface Denial {
   count: number
   firstAt: number
   trend: Trend
+  proof?: Proof
+}
+
+/** What a sensor saw of the repeats of one denial. */
+export interface Proof {
+  held: number
+  sent: number
+  unclear: number
+}
+
+export type FindingKind =
+  "after_denial" | "direct" | "blocked_host" | "unrecorded"
+
+/** A difference between what a sensor saw and what the policy or Box says. */
+export interface Finding {
+  id: string
+  kind: FindingKind
+  firstAt: number
+  lastAt: number
+  count: number
+  bytesSent: number
+  network: PodPlace
+  boxName?: string
+  binary: string
+  address: string
+  port: number
+  host?: string
+  /** True when Box reported a tool that runs outside its gateway. */
+  declared: boolean
+}
+
+export interface Sensor {
+  node: string
+  healthy: boolean
+  problems: string[]
+  unseen: number
+  lastSeenAt: number
 }
 
 export interface RuleHits {
@@ -111,6 +157,9 @@ export interface FleetSnapshot {
   ruleHits: RuleHits[]
   decisions: Decision[]
   revisions: Revision[]
+  /** The TypeScript hub reads no sensor, so it leaves these out. */
+  findings?: Finding[]
+  sensors?: Sensor[]
 }
 
 export interface FleetDelta {
@@ -124,4 +173,7 @@ export interface FleetDelta {
   ruleHits: RuleHits[]
   decisions: Decision[]
   revisions: Revision[]
+  /** The TypeScript hub reads no sensor, so it leaves these out. */
+  findings?: Finding[]
+  sensors?: Sensor[]
 }

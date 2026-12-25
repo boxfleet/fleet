@@ -10,6 +10,7 @@ import {
   summaryOf,
   type FleetBox,
 } from "@/lib/fleet-model"
+import { proofText } from "@/shared/observed"
 import type { FleetView } from "@/lib/fleet-store"
 import { cn } from "@/lib/utils"
 import { DEFAULT_DENY } from "@/shared/dogwood"
@@ -123,7 +124,7 @@ export function BlockedView({
               <p className="mb-3 text-sm text-muted-foreground">{meaning}</p>
               <ul className="divide-y rounded-lg border bg-card">
                 {rows.map((denial) => {
-                  const { latest, count, trend, id } = denial
+                  const { latest, count, trend, id, proof } = denial
                   const { name, agent } = profileOf(denial)
                   const app = destinationIdOf(latest) ?? LOCAL_ID
                   return (
@@ -155,6 +156,16 @@ export function BlockedView({
                         {latest.rule === DEFAULT_DENY
                           ? actionText(latest.action)
                           : (latest.description ?? latest.rule)}
+                        {proof && (
+                          <span
+                            className={cn(
+                              "block truncate text-xs",
+                              proof.sent > 0 && "text-stop"
+                            )}
+                          >
+                            {proofText(proof)}
+                          </span>
+                        )}
                       </span>
                       <Sparkline
                         trend={trend}

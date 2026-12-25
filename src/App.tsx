@@ -11,6 +11,7 @@ import { DetailSheet, type Selection } from "@/components/fleet/detail-sheet"
 import { FilterBar } from "@/components/fleet/filter-bar"
 import { FleetTable } from "@/components/fleet/fleet-table"
 import { LiveMap } from "@/components/fleet/live-map"
+import { ObservedView } from "@/components/fleet/observed-view"
 import { PolicyView } from "@/components/fleet/policy-view"
 import { SceneBoundary } from "@/components/fleet/scene-boundary"
 import { Badge } from "@/components/ui/badge"
@@ -121,6 +122,14 @@ export default function App() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="observed">
+            Observed
+            {view.findings.size > 0 && (
+              <span className="rounded bg-stop/15 px-1.5 text-xs text-stop tabular-nums">
+                {view.findings.size}
+              </span>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="fleet">Fleet</TabsTrigger>
           <TabsTrigger value="policy">Policy</TabsTrigger>
         </TabsList>
@@ -139,7 +148,7 @@ export default function App() {
         </div>
       </header>
 
-      {boxes.length === 0 ? (
+      {boxes.length === 0 && !(tab === "observed" && view.sensors.size > 0) ? (
         <Empty connected={view.connected} />
       ) : (
         <>
@@ -246,6 +255,12 @@ export default function App() {
               onApp={openApp}
               onRule={showRule}
             />
+          </TabsContent>
+          <TabsContent
+            value="observed"
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            <ObservedView view={view} boxes={boxes} onBox={openBox} />
           </TabsContent>
           <TabsContent value="fleet" className="flex min-h-0 flex-1 flex-col">
             <FleetTable view={view} boxes={boxes} onBox={openBox} />

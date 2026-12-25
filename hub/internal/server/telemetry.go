@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 
 	"strands-fleet/hub/internal/fleet"
 	"strands-fleet/hub/internal/otlp"
@@ -52,6 +53,9 @@ func (h *Hub) ingest(signal otlp.Signal, w http.ResponseWriter, r *http.Request)
 	h.mu.Lock()
 	h.fleet.Ingest(records)
 	h.registerSender(r.Header, records)
+	if slices.ContainsFunc(records, func(record otlp.Record) bool { return fleet.BoxNameOf(record) != "" }) {
+		h.fleet.Sent(r.RemoteAddr)
+	}
 	h.mu.Unlock()
 	acknowledge(w, isJSON(r))
 	return nil

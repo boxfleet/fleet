@@ -27,6 +27,7 @@ func TestReadsALineOfBoxFileTarget(t *testing.T) {
 		TraceID:  "0af7651916cd43dd8448eb211c80319c",
 		SpanID:   "b7ad6b7169203331",
 		At:       1766610000123,
+		AtNanos:  1766610000123456789,
 		Attributes: Attributes{
 			"server.port":                        int64(443),
 			"strands.box.policy.enforced":        false,

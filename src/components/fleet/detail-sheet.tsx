@@ -182,6 +182,11 @@ function BoxDetail({
               {run.permits} permitted, {run.denies} denied
             </span>
           </Fact>
+          <Fact name="Network sensor">
+            {run.network
+              ? `Sees pod ${run.network.namespace}/${run.network.pod}`
+              : "Has not matched this box, so only Box reports on it"}
+          </Fact>
           <Fact name="Last record">{ageOf(run.lastSeenAt, view.now)}</Fact>
           <Fact name="Box ID">
             <span className="font-mono text-xs">{run.boxName}</span>

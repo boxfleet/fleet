@@ -27,6 +27,7 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 | --- | --- |
 | Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
 | Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
+| Observed | See where the network differs from what Box reports. Needs the Go hub and Box Sensor |
 | Fleet | See the status of each box |
 | Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts that the draft changes |
 

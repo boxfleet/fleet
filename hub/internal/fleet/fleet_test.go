@@ -127,6 +127,8 @@ func TestCountsADecisionOnceWhenItArrivesAsALogAndAsASpan(t *testing.T) {
 		Hosts:     []fleet.Host{{Host: "github.com", Permits: 1, LastSeenAt: start}},
 		Routes:    []fleet.Route{githubRoute},
 		Denials:   []fleet.Denial{},
+		Findings:  []fleet.Finding{},
+		Sensors:   []fleet.Sensor{},
 		RuleHits:  []fleet.RuleHits{{Rule: "dev", Hits: 1}},
 		Decisions: []fleet.Decision{githubDecision(record)},
 		Revisions: []policy.Revision{},
@@ -285,6 +287,8 @@ func TestTakeDeltaReturnsEachChangeOnce(t *testing.T) {
 		Hosts:     []fleet.Host{{Host: "github.com", Permits: 1, LastSeenAt: start}},
 		Routes:    []fleet.Route{githubRoute},
 		Denials:   []fleet.Denial{},
+		Findings:  []fleet.Finding{},
+		Sensors:   []fleet.Sensor{},
 		RuleHits:  []fleet.RuleHits{{Rule: "dev", Hits: 1}},
 		Decisions: []fleet.Decision{githubDecision(record)}, Revisions: []policy.Revision{},
 	}

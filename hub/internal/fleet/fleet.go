@@ -33,6 +33,7 @@ const (
 	boxNameKey   = "strands.box.name"
 	boxSourceKey = "strands.box.source"
 	runIDKey     = "strands.box.run.id"
+	requestIDKey = "strands.box.request.id"
 
 	actionKey      = "strands.box.policy.action"
 	categoryKey    = "strands.box.policy.category"
@@ -79,6 +80,9 @@ type Fleet struct {
 	seen      *set
 	decisions []Decision
 	revisions []policy.Revision
+	findings  *ordered[Finding]
+	sensors   *ordered[Sensor]
+	evidence  *evidence
 
 	changedRuns     *set
 	removedRuns     *set
@@ -87,6 +91,8 @@ type Fleet struct {
 	changedDenials  *set
 	changedRules    *set
 	changedProfiles *set
+	changedFindings *set
+	changedSensors  *set
 	newDecisions    []Decision
 	newRevisions    []policy.Revision
 }
@@ -104,6 +110,9 @@ func New(clock func() int64) *Fleet {
 		denials:  newOrdered[Denial](),
 		ruleHits: newOrdered[RuleHits](),
 		seen:     newOrdered[struct{}](),
+		findings: newOrdered[Finding](),
+		sensors:  newOrdered[Sensor](),
+		evidence: newEvidence(),
 	}
 	f.clearChanges()
 	return f
@@ -113,6 +122,11 @@ func New(clock func() int64) *Fleet {
 func (f *Fleet) Ingest(records []otlp.Record) int {
 	accepted := 0
 	for _, record := range records {
+		if fromSensor(record) {
+			f.observe(record)
+			accepted++
+			continue
+		}
 		runID, boxName := text(record.Resource[runIDKey]), text(record.Resource[boxNameKey])
 		// Only the box's own records are evidence. A relayed agent payload carries source "agent".
 		if text(record.Resource[boxSourceKey]) != "box" || runID == "" || boxName == "" {
@@ -186,6 +200,8 @@ func (f *Fleet) Snapshot() Snapshot {
 		Hosts:     f.hosts.values(),
 		Routes:    f.routes.values(),
 		Denials:   f.denials.values(),
+		Findings:  f.findings.values(),
+		Sensors:   f.sensors.values(),
 		RuleHits:  f.ruleHits.values(),
 		Decisions: append([]Decision{}, f.decisions...),
 		Revisions: append([]policy.Revision{}, f.revisions...),
@@ -217,6 +233,7 @@ func (f *Fleet) Status() Status {
 
 func (f *Fleet) Restore(status Status) {
 	for _, run := range status.Runs {
+		run.Network = nil // The hub learns it again from new traffic.
 		f.runs.set(run.RunID, &run)
 	}
 	for _, profile := range status.Profiles {
@@ -227,6 +244,7 @@ func (f *Fleet) Restore(status Status) {
 // TakeDelta returns everything that changed since the last call, and false when nothing did.
 func (f *Fleet) TakeDelta() (Delta, bool) {
 	f.expireRuns()
+	f.weigh()
 	delta := Delta{
 		Now:         f.clock(),
 		Runs:        []Run{},
@@ -235,6 +253,8 @@ func (f *Fleet) TakeDelta() (Delta, bool) {
 		Hosts:       f.hosts.pick(f.changedHosts),
 		Routes:      f.routes.pick(f.changedRoutes),
 		Denials:     f.denials.pick(f.changedDenials),
+		Findings:    f.findings.pick(f.changedFindings),
+		Sensors:     f.sensors.pick(f.changedSensors),
 		RuleHits:    f.ruleHits.pick(f.changedRules),
 		Decisions:   f.newDecisions,
 		Revisions:   f.newRevisions,
@@ -256,6 +276,8 @@ func (f *Fleet) clearChanges() {
 	f.changedDenials = newOrdered[struct{}]()
 	f.changedRules = newOrdered[struct{}]()
 	f.changedProfiles = newOrdered[struct{}]()
+	f.changedFindings = newOrdered[struct{}]()
+	f.changedSensors = newOrdered[struct{}]()
 	f.newDecisions = []Decision{}
 	f.newRevisions = []policy.Revision{}
 }
@@ -307,8 +329,7 @@ func (f *Fleet) decide(run *Run, id string, record otlp.Record) {
 	f.decisions = appendRecent(f.decisions, decision)
 	f.newDecisions = appendRecent(f.newDecisions, decision)
 	// One HTTP call is two decisions, so a connection that goes ahead waits for its request.
-	goesAhead := decision.Verdict == Permit || !decision.Enforced
-	if decision.Host == "" || decision.Method != "" || !goesAhead {
+	if decision.Host == "" || decision.Method != "" || !goesAhead(decision) {
 		if decision.Host != "" {
 			f.visit(decision.Host, decision.Verdict)
 		}
@@ -318,6 +339,7 @@ func (f *Fleet) decide(run *Run, id string, record otlp.Record) {
 	if decision.Verdict == Deny {
 		f.deny(decision)
 	}
+	f.follow(run, decision, record)
 }
 
 func (f *Fleet) travel(decision Decision) {

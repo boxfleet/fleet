@@ -23,6 +23,7 @@ type Record struct {
 	TraceID    string
 	SpanID     string
 	At         int64
+	AtNanos    int64
 	Attributes Attributes
 }
 
@@ -68,6 +69,7 @@ func fromLogs(logs plog.Logs) []Record {
 					TraceID:    log.TraceID().String(),
 					SpanID:     log.SpanID().String(),
 					At:         millis(log.Timestamp()),
+					AtNanos:    int64(log.Timestamp()),
 					Attributes: log.Attributes().AsRaw(),
 				})
 			}
@@ -88,6 +90,7 @@ func fromTraces(traces ptrace.Traces) []Record {
 					TraceID:    span.TraceID().String(),
 					SpanID:     span.SpanID().String(),
 					At:         millis(span.StartTimestamp()),
+					AtNanos:    int64(span.StartTimestamp()),
 					Attributes: span.Attributes().AsRaw(),
 				})
 			}

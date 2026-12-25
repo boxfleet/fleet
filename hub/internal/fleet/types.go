@@ -72,6 +72,15 @@ type Run struct {
 	Denies     int           `json:"denies"`
 	Policy     *LoadedPolicy `json:"policy,omitempty"`
 	Refusal    *Refusal      `json:"refusal,omitempty"`
+	// Network is known when a sensor sees the box.
+	Network *Network `json:"network,omitempty"`
+}
+
+// Network is where a sensor sees a box.
+type Network struct {
+	Node      string `json:"node"`
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
 }
 
 func (r *Run) ended() bool { return r.Phase == Stopped || r.Phase == Failed }
@@ -107,6 +116,57 @@ type Denial struct {
 	Count   int      `json:"count"`
 	FirstAt int64    `json:"firstAt"`
 	Trend   Trend    `json:"trend"`
+	Proof   *Proof   `json:"proof,omitempty"`
+}
+
+// Proof counts what a sensor saw of the repeats of one denial.
+type Proof struct {
+	Held    int `json:"held"`
+	Sent    int `json:"sent"`
+	Unclear int `json:"unclear"`
+}
+
+type FindingKind string
+
+const (
+	// Direct is traffic of a process other than Box's own.
+	Direct FindingKind = "direct"
+	// AfterDenial is a request that Box denied and that still sent data.
+	AfterDenial FindingKind = "after_denial"
+	// Unrecorded is traffic of Box's own process with no decision that explains it.
+	Unrecorded FindingKind = "unrecorded"
+	// BlockedHost is traffic to a host that the newest policy blocks.
+	BlockedHost FindingKind = "blocked_host"
+)
+
+// Finding is a difference between what a sensor saw and what the policy or Box says. It covers all
+// connections of one process to one address.
+type Finding struct {
+	ID        string      `json:"id"`
+	Kind      FindingKind `json:"kind"`
+	FirstAt   int64       `json:"firstAt"`
+	LastAt    int64       `json:"lastAt"`
+	Count     int         `json:"count"`
+	BytesSent int64       `json:"bytesSent"`
+	Network   Network     `json:"network"`
+	BoxName   string      `json:"boxName,omitempty"`
+	Binary    string      `json:"binary"`
+	Address   string      `json:"address"`
+	Port      int64       `json:"port"`
+	Host      string      `json:"host,omitempty"`
+	// Declared is true when Box reported a tool that runs outside its gateway.
+	Declared bool `json:"declared"`
+
+	container string
+}
+
+// Sensor is the last health report from one node.
+type Sensor struct {
+	Node       string   `json:"node"`
+	Healthy    bool     `json:"healthy"`
+	Problems   []string `json:"problems"`
+	Unseen     int64    `json:"unseen"`
+	LastSeenAt int64    `json:"lastSeenAt"`
 }
 
 type RuleHits struct {
@@ -121,6 +181,8 @@ type Snapshot struct {
 	Hosts     []Host            `json:"hosts"`
 	Routes    []Route           `json:"routes"`
 	Denials   []Denial          `json:"denials"`
+	Findings  []Finding         `json:"findings"`
+	Sensors   []Sensor          `json:"sensors"`
 	RuleHits  []RuleHits        `json:"ruleHits"`
 	Decisions []Decision        `json:"decisions"`
 	Revisions []policy.Revision `json:"revisions"`
@@ -134,6 +196,8 @@ type Delta struct {
 	Hosts       []Host            `json:"hosts"`
 	Routes      []Route           `json:"routes"`
 	Denials     []Denial          `json:"denials"`
+	Findings    []Finding         `json:"findings"`
+	Sensors     []Sensor          `json:"sensors"`
 	RuleHits    []RuleHits        `json:"ruleHits"`
 	Decisions   []Decision        `json:"decisions"`
 	Revisions   []policy.Revision `json:"revisions"`
@@ -141,7 +205,8 @@ type Delta struct {
 
 func (d Delta) empty() bool {
 	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Routes)+
-		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions) == 0
+		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions)+
+		len(d.Findings)+len(d.Sensors) == 0
 }
 
 // Status is what a restarted hub cannot learn again.
