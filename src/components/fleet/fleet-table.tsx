@@ -7,6 +7,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ageOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
+import { pathsOf } from "@/lib/box-paths"
 import type { FleetView } from "@/lib/fleet-store"
 import { evidenceOf } from "@/shared/coverage"
 import { AGENTS } from "@/shared/services"
@@ -35,6 +36,7 @@ export function FleetTable({
             <TableHead>Status</TableHead>
             <TableHead>Loaded policy</TableHead>
             <TableHead>Proof</TableHead>
+            <TableHead className="text-right">Open paths, predicted</TableHead>
             <TableHead className="text-right">Permitted</TableHead>
             <TableHead className="text-right">Denied</TableHead>
             <TableHead className="text-right">Last record</TableHead>
@@ -43,6 +45,7 @@ export function FleetTable({
         <TableBody>
           {boxes.map((box) => {
             const evidence = desired && evidenceOf(box.run, desired)
+            const paths = pathsOf(box.run, view.revisions)
             return (
               <TableRow key={box.run.runId}>
                 <TableCell>
@@ -68,6 +71,12 @@ export function FleetTable({
                   {box.run.policy?.subject ?? "Not reported"}
                 </TableCell>
                 <TableCell>{evidence ? PROOF[evidence] : "None"}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {"reason" in paths
+                    ? "Unknown"
+                    : paths.predictions.filter(({ state }) => state === "open")
+                        .length}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {box.run.permits}
                 </TableCell>

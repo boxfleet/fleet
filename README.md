@@ -4,6 +4,10 @@ A live view of a fleet of [Strands Box](https://github.com/strands-agents/box) s
 calls, what its policy denies, and which boxes have loaded the current policy. It needs no operator. Boxes
 send their OpenTelemetry records straight to the hub.
 
+![Twelve boxes in 3D, each inside the shield of its policy, with calls that travel to the apps](docs/images/fleet-3d.webp)
+
+The screenshots show the simulated boxes that `npm run dev` starts.
+
 ## Run
 
 ```bash
@@ -21,18 +25,31 @@ Open http://localhost:5188. `npm run dev` starts three processes:
 
 Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 
+> [!WARNING]
+> The hub has no login. By default it listens on your own machine only. Do not set `HUB_HOST` to a public address:
+> a person who reaches the hub can see the traffic and change the policy.
+
 ## What you can do
 
 | Tab | Use it to |
 | --- | --- |
 | Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
 | Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
-| Observed | See where the network differs from what Box reports. Needs the Go hub and Box Sensor |
-| Fleet | See the status of each box |
-| Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts that the draft changes |
+| Observed | See where the network differs from what Box reports. Needs the [Go hub](hub/README.md) and Box Sensor |
+| Attack paths | See how a hijacked agent could do harm, for each box. Each result is a prediction from the policy that the box loaded |
+| Fleet | See the status of each box and its number of open paths |
+| Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts and attack paths that the draft changes |
+
+| | |
+| --- | --- |
+| **Live map.** Every call goes through the policy line in the middle.<br>![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp) | **Attack paths.** What a hijacked agent could do, for each box.<br>![A table of attack paths and boxes, with open and closed locks](docs/images/attack-paths.webp) |
+| **Preview a block.** Who loses access, before you publish.<br>![Two boxes that a block of Dropbox would stop](docs/images/block-preview.webp) | **Simulate an attack.** The shield stops an npm upload.<br>![The camera close to one box while its shield stops a call](docs/images/attack-story.webp) |
+| **Blocked.** What the policy denies, and why.<br>![Denied calls in three groups](docs/images/blocked.webp) | **Policy.** What agents can reach, in plain words.<br>![Apps that the policy permits, and the rollout for each box](docs/images/policy.webp) |
 
 - **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
   boxes, before you publish it.
+- **Close an attack path.** The Attack paths tab marks the boxes that use an app, so you can see who a block affects.
+  After you publish, each box closes its path only when it reports the new policy.
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
 - **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they
   also show which boxes still send data, and those boxes get an amber line on the map.
@@ -105,6 +122,20 @@ A box reports its policy only when it starts. The hub therefore saves the status
 `data/status.json` every second, and a hub restart does not lose it. A restart does clear the recent decisions
 and the call counts per destination. The hub forgets a box after 24 hours without a record.
 
+## What an attack path means
+
+| Result | Meaning |
+| --- | --- |
+| Open | The policy permits the attempt, or the box runs in log-only mode |
+| Stopped | A rule forbids the attempt, or no rule permits it |
+| Unknown | The hub does not know the policy of the box, a rule is not readable, or the site may not keep the data |
+
+Every result is **predicted**. The page evaluates the policy with its own code, not with Box, and does not try the
+path. The list of paths is in `src/shared/attack-paths.ts`. It does not cover every attack.
+
+The hub cannot see what `box.toml`, the pod or the kernel allows, such as a direct file grant or a tool with
+`contain_egress = false`. The tab lists these paths apart, so a box without open paths is not proven safe.
+
 ## Limits
 
 - The page reads the common part of Dogwood. It names the rules that it cannot read and leaves them out of the
@@ -133,3 +164,7 @@ version, run `npx tsx scripts/pin-box-format.ts <git ref>`.
   (CC0). The logos are trademarks of their owners.
 - `proto/opentelemetry`: [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto) v1.7.0
   (Apache-2.0).
+
+## License
+
+[Apache-2.0](LICENSE). This project is not part of Strands Box and has no link to its maintainers.

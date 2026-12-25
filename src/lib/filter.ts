@@ -44,7 +44,14 @@ export const toggled = (values: string[], value: string) =>
     ? values.filter((known) => known !== value)
     : [...values, value]
 
-const TABS = ["live", "blocked", "observed", "fleet", "policy"] as const
+const TABS = [
+  "live",
+  "blocked",
+  "observed",
+  "paths",
+  "fleet",
+  "policy",
+] as const
 export type Tab = (typeof TABS)[number]
 
 /** What the address bar holds, so that a link opens the same view. */
