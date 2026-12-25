@@ -275,6 +275,9 @@ func (f *Fleet) weigh() {
 	}
 	for id, t := range e.traces {
 		if _, live := f.runs.get(id); !live {
+			if t.container != nil {
+				t.container.settle()
+			}
 			t.leave()
 			delete(e.traces, id)
 			continue
@@ -302,6 +305,13 @@ func (f *Fleet) weigh() {
 	f.findSilent(now)
 	f.explainDirect()
 	e.forget(now)
+}
+
+// settle closes the connections of a run that is gone, because its decisions go with it.
+func (c *container) settle() {
+	for _, o := range c.boxes {
+		o.examined, o.explained = true, true
+	}
 }
 
 func (t *trace) leave() {

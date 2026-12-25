@@ -267,6 +267,23 @@ func TestFindsABoxThatReportsNothing(t *testing.T) {
 	}
 }
 
+func TestABoxThatEndsLeavesNoFinding(t *testing.T) {
+	f, c := linked(t, true)
+	settle(f, c)
+	f.Ingest(checkout.Records(t, boxtest.Control("box_stopped", nil)))
+	for range 4 {
+		settle(f, c)
+	}
+	s := f.Snapshot()
+	assert.Equal(t, []any{[]fleet.Run{}, []fleet.Finding{}}, []any{s.Runs, withoutInternals(s.Findings)})
+
+	const later = 5 * time.Minute
+	f.Ingest(sensor.Records(t, call{at: later, bytes: 100}.connection()))
+	unknown := finding(fleet.Unrecorded, later, 100, "")
+	unknown.BoxName = ""
+	assert.Equal(t, []fleet.Finding{unknown}, withoutInternals(settle(f, c).Findings))
+}
+
 func TestIgnoresConnectionsFromBeforeTheHubStarted(t *testing.T) {
 	c := &clock{boxtest.At + 1}
 	f := fleet.New(c.read)
