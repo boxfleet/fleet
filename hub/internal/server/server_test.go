@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -396,10 +395,10 @@ func TestServesTheBuiltUI(t *testing.T) {
 
 type event struct{ name, data string }
 
-func (r *rig) stream() <-chan event {
+func (r *rig) stream(query string) <-chan event {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.Cleanup(cancel)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url+"/api/stream", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.url+"/api/stream"+query, nil)
 	require.NoError(r, err)
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(r, err)
@@ -431,7 +430,7 @@ func TestStreamsASnapshotThenDeltasAndHeartbeats(t *testing.T) {
 	first, second := boxtest.Request(nil), boxtest.Request(nil)
 	r.otlp("/v1/logs", box.Logs(t, first))
 
-	events := r.stream()
+	events := r.stream("")
 	opening := <-events
 	assert.Equal(t, "snapshot", opening.name)
 	var snapshot fleet.Snapshot
@@ -453,33 +452,59 @@ func TestStreamsASnapshotThenDeltasAndHeartbeats(t *testing.T) {
 	assert.Equal(t, event{"heartbeat", "{}"}, <-events)
 }
 
-func TestAsksTheSimulatorToPlayTheAttack(t *testing.T) {
-	r := start(t, server.Options{ReadOnly: true})
-	register := func(simulated bool) {
-		r.post("/api/profiles", fmt.Sprintf(
-			`{"profiles":[{"boxName":"docs","name":"docs-writer","group":"Docs","agent":"codex","simulated":%t}]}`, simulated))
+func TestRefusesAnAttackThatNobodyPlays(t *testing.T) {
+	r := start(t, server.Options{})
+	for _, query := range []string{"", "?plays=docs-writer"} {
+		assert.Equal(t, "snapshot", (<-r.stream(query)).name)
 	}
-	refused := r.post("/api/attack", "{}")
-	assert.Equal(t, http.StatusConflict, refused.status)
-	assert.Equal(t, `{"error":"The attack needs the simulated fleet."}`, refused.body)
-	register(false)
-	assert.Equal(t, http.StatusConflict, r.post("/api/attack", "{}").status)
-
-	register(true)
-	events := r.stream()
-	assert.Equal(t, "snapshot", (<-events).name)
-	accepted := r.post("/api/attack", "{}")
-	assert.Equal(t, http.StatusAccepted, accepted.status)
-	assert.Regexp(t, `^{"startedAt":\d{13}}$`, accepted.body)
-	next := <-events
-	for next.name == "heartbeat" {
-		next = <-events
+	const usage = "Send `box`, the name of a box."
+	refusal := func(box string) string {
+		return box + " does not take part in the attack. Start it with the simulator or `npm run box`."
 	}
-	assert.Equal(t, event{"attack", "{}"}, next)
+	for body, want := range map[string]answer{
+		`{}`:                     {status: http.StatusBadRequest, body: usage},
+		`{"box":null}`:           {status: http.StatusBadRequest, body: usage},
+		`{"box":7}`:              {status: http.StatusBadRequest, body: usage},
+		`{"box":"web-checkout"}`: {status: http.StatusConflict, body: refusal("web-checkout")},
+		`{"box":"docs"}`:         {status: http.StatusConflict, body: refusal("docs")},
+		`{"box":""}`:             {status: http.StatusConflict, body: refusal("")},
+	} {
+		got := r.post("/api/attack", body)
+		assert.Equal(t, want.status, got.status, body)
+		assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, want.body), got.body, body)
+	}
 }
 
-func TestTheSimulatorPlaysTheBoxThatTheHubChecks(t *testing.T) {
-	scenario, err := os.ReadFile("../../../src/shared/scenario.ts")
-	require.NoError(t, err)
-	assert.Contains(t, string(scenario), `box: "docs-writer"`)
+func TestTellsOnlyTheCallersThatPlayTheBox(t *testing.T) {
+	r := start(t, server.Options{ReadOnly: true})
+	simulator, runner := r.stream("?plays=docs-writer%2Cci-fixer"), r.stream("?plays=real-box")
+	browser := r.stream("")
+	for _, events := range []<-chan event{simulator, runner, browser} {
+		assert.Equal(t, "snapshot", (<-events).name)
+	}
+	for _, box := range []string{"ci-fixer", "real-box", "docs-writer"} {
+		accepted := r.post("/api/attack", fmt.Sprintf(`{"box":%q}`, box))
+		assert.Equal(t, http.StatusAccepted, accepted.status)
+		assert.Regexp(t, `^{"startedAt":\d{13}}$`, accepted.body)
+	}
+	r.post("/api/profiles", `{"profiles":[{"boxName":"b","name":"b","group":"g","agent":"codex"}]}`)
+
+	assert.Equal(t, []event{
+		{"attack", `{"box":"ci-fixer"}`}, {"attack", `{"box":"docs-writer"}`},
+	}, attacksBeforeDelta(simulator))
+	assert.Equal(t, []event{{"attack", `{"box":"real-box"}`}}, attacksBeforeDelta(runner))
+	assert.Empty(t, attacksBeforeDelta(browser))
+}
+
+func attacksBeforeDelta(events <-chan event) []event {
+	var attacks []event
+	for next := range events {
+		switch next.name {
+		case "attack":
+			attacks = append(attacks, next)
+		case "delta":
+			return attacks
+		}
+	}
+	return attacks
 }

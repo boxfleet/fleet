@@ -4,7 +4,7 @@ One binary that receives OpenTelemetry records from Strands Box, publishes polic
 UI. It answers the same routes and writes the same `data/` files as the TypeScript hub in `server/`, so the
 UI, the simulator and `npm run box` work with either one.
 
-This port follows the API of commit `1877e0f`.
+This port follows the API of commit `1a1d17e`.
 
 ## Build and run
 

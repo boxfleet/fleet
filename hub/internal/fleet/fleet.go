@@ -149,16 +149,6 @@ func (f *Fleet) Register(profile Profile) {
 	f.changedProfiles.set(profile.BoxName, struct{}{})
 }
 
-// Simulates tells whether the simulator plays a box with this name.
-func (f *Fleet) Simulates(name string) bool {
-	for _, profile := range f.profiles.all {
-		if profile.Simulated && profile.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // Refuse records a refusal that the operator saw, because Box exits before it can report one.
 func (f *Fleet) Refuse(name, subject, reason string) int {
 	refused := 0
