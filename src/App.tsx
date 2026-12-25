@@ -12,6 +12,7 @@ import { FilterBar } from "@/components/fleet/filter-bar"
 import { FleetTable } from "@/components/fleet/fleet-table"
 import { LiveMap } from "@/components/fleet/live-map"
 import { PolicyView } from "@/components/fleet/policy-view"
+import { SceneBoundary } from "@/components/fleet/scene-boundary"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -27,6 +28,7 @@ import {
 import { boxesOf, desiredOf } from "@/lib/fleet-model"
 import { startAttack, useFleet } from "@/lib/fleet-store"
 import { flowsOf } from "@/lib/flows"
+import { cn } from "@/lib/utils"
 import { ATTACK } from "@/shared/scenario"
 import { TREND_MINUTES, totalAt } from "@/shared/trend"
 
@@ -189,15 +191,17 @@ export default function App() {
               </FilterBar>
             )}
             {scene ? (
-              <Suspense
-                fallback={
-                  <p className="grid flex-1 place-items-center text-muted-foreground">
-                    Loading the 3D view
-                  </p>
-                }
-              >
-                <FleetScene {...map} />
-              </Suspense>
+              <SceneBoundary>
+                <Suspense
+                  fallback={
+                    <p className="grid flex-1 place-items-center text-muted-foreground">
+                      Loading the 3D view
+                    </p>
+                  }
+                >
+                  <FleetScene {...map} slots={slots} onSlots={setSlots} />
+                </Suspense>
+              </SceneBoundary>
             ) : (
               <LiveMap
                 {...map}
@@ -208,7 +212,12 @@ export default function App() {
                 }
               />
             )}
-            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 *:pointer-events-auto">
+            <div
+              className={cn(
+                "pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 *:pointer-events-auto xl:left-1/2",
+                scene ? "xl:justify-end xl:pr-6" : "xl:justify-start xl:pl-10"
+              )}
+            >
               <AnimatePresence>
                 {attack && (
                   <AttackPanel

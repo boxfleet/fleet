@@ -101,6 +101,11 @@ export const SERVICES: Service[] = [
     logo: "discord",
     domains: ["discord.com", "discord.gg"],
   },
+  {
+    id: "metadata",
+    name: "Cloud metadata",
+    domains: ["169.254.169.254", "metadata.google.internal"],
+  },
 ]
 
 const within = (host: string, domain: string) =>

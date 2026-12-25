@@ -4,27 +4,20 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react"
 
 import { cn } from "@/lib/utils"
-import {
-  destinationIdOf,
-  destinationsOf,
-  LOCAL_ID,
-  type FleetBox,
-} from "@/lib/fleet-model"
+import { destinationIdOf, LOCAL_ID, type FleetBox } from "@/lib/fleet-model"
 import { accepts, acceptsBox, type Filter } from "@/lib/filter"
 import { onDecisions, type FleetView } from "@/lib/fleet-store"
 import type { Flow } from "@/lib/flows"
 import { TrafficRenderer, type Lane, type Layout } from "@/lib/traffic"
-import { placeServices } from "@/shared/slots"
+import { MAX_DESTINATIONS, useVisibleDestinations } from "@/lib/destinations"
 import type { Decision, Revision } from "@/shared/types"
 import { AgentLogo, CoverageMark, LOCAL_SERVICE, ServiceLogo } from "./marks"
 
-const MAX_DESTINATIONS = 11
 const MAX_BOXES = 14
 const TILE_PX = 46
 const CALLOUT_MS = 1_900
@@ -52,39 +45,6 @@ interface Props {
   onBox: (runId: string) => void
   onDestination: (id: string) => void
   onDecision: (decision: Decision) => void
-}
-
-/** The caller keeps the slots, so that the order survives a change of tab. */
-function useVisibleDestinations(
-  view: FleetView,
-  slots: string[],
-  onSlots: (slots: string[]) => void,
-  wanted: string[]
-) {
-  const all = useMemo(
-    () => destinationsOf(view).map((d) => ({ ...d, id: d.service.id })),
-    [view]
-  )
-  const next = placeServices(slots, all, MAX_DESTINATIONS, view.now)
-  const nextKey = next.join()
-  const isNew = nextKey !== slots.join()
-  useEffect(() => {
-    if (isNew) onSlots(nextKey ? nextKey.split(",") : [])
-  }, [isNew, nextKey, onSlots])
-
-  // A filter borrows the slots of other services, and gives them back when it ends.
-  const shown = [...next]
-  const isWanted = new Set(wanted)
-  for (const id of isWanted) {
-    if (shown.includes(id) || !all.some((d) => d.id === id)) continue
-    const lent = shown.findLastIndex((other) => !isWanted.has(other))
-    if (lent < 0) break
-    shown[lent] = id
-  }
-  return {
-    visible: shown.map((id) => all.find((d) => d.id === id)!),
-    hidden: all.length - next.length,
-  }
 }
 
 const TILE_BUTTON =
