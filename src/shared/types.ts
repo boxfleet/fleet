@@ -1,3 +1,5 @@
+import type { Trend } from "./trend.ts"
+
 export type Verdict = "permit" | "deny"
 export type Enforcement = "enforce" | "log_only"
 
@@ -64,6 +66,7 @@ export interface Revision {
   digest: string
   base: string
   blockedHosts: string[]
+  allowedHosts: string[]
   text: string
   note: string
   createdAt: number
@@ -76,11 +79,36 @@ export interface HostStat {
   lastSeenAt: number
 }
 
+/** Calls from one box to one host, or to its own files and shell when `host` is absent. */
+export interface Route {
+  boxName: string
+  host?: string
+  permits: Trend
+  denies: Trend
+}
+
+/** Repeats of one denial: the same box, target and rule. */
+export interface Denial {
+  id: string
+  latest: Decision
+  count: number
+  firstAt: number
+  trend: Trend
+}
+
+export interface RuleHits {
+  rule: string
+  hits: number
+}
+
 export interface FleetSnapshot {
   now: number
   runs: BoxRun[]
   profiles: BoxProfile[]
   hosts: HostStat[]
+  routes: Route[]
+  denials: Denial[]
+  ruleHits: RuleHits[]
   decisions: Decision[]
   revisions: Revision[]
 }
@@ -91,6 +119,9 @@ export interface FleetDelta {
   removedRuns: string[]
   profiles: BoxProfile[]
   hosts: HostStat[]
+  routes: Route[]
+  denials: Denial[]
+  ruleHits: RuleHits[]
   decisions: Decision[]
   revisions: Revision[]
 }

@@ -17,7 +17,7 @@ import { Fleet } from "../server/fleet.ts"
 import { createHub } from "../server/hub.ts"
 import { encodeProtobuf } from "../server/otlp.ts"
 import { digestOf, RevisionStore } from "../server/revisions.ts"
-import { evaluate, parsePolicy } from "../server/sim/dogwood.ts"
+import { evaluate, parsePolicy } from "../src/shared/dogwood.ts"
 import { renderPolicy } from "../src/shared/policy.ts"
 
 const BASE = readFileSync(

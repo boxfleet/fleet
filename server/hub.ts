@@ -7,8 +7,9 @@ import {
 import { gunzipSync } from "node:zlib"
 
 import { isBlockableHost } from "../src/shared/policy.ts"
+import { ATTACK } from "../src/shared/scenario.ts"
 import { AGENTS } from "../src/shared/services.ts"
-import type { AgentKind, BoxProfile } from "../src/shared/types.ts"
+import type { AgentKind, BoxProfile, Revision } from "../src/shared/types.ts"
 import type { Fleet } from "./fleet.ts"
 import {
   decodeJson,
@@ -188,12 +189,12 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
   }
 
   function publish(
-    base: string,
-    blockedHosts: string[],
+    change: Partial<Pick<Revision, "base" | "blockedHosts" | "allowedHosts">>,
     note: string,
     response: ServerResponse
   ) {
-    const revision = store.publish(base, blockedHosts, note)
+    const { base, blockedHosts, allowedHosts } = { ...store.current, ...change }
+    const revision = store.publish(base, blockedHosts, allowedHosts, note)
     fleet.publish(revision)
     send(response, 201, revision)
   }
@@ -204,7 +205,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
     response: ServerResponse
   ) {
     requireLocalCaller(request)
-    const { base, blockedHosts } = store.current
+    const { blockedHosts, allowedHosts } = store.current
     switch (route) {
       case "GET /api/stream":
         response.writeHead(200, {
@@ -240,13 +241,48 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
       }
       case "POST /api/block": {
         const hosts = hostsIn(await readJson(request))
-        const next = [...new Set([...blockedHosts, ...hosts])]
-        return publish(base, next, `Block ${hosts.join(", ")}`, response)
+        return publish(
+          { blockedHosts: [...new Set([...blockedHosts, ...hosts])] },
+          `Block ${hosts.join(", ")}`,
+          response
+        )
       }
       case "POST /api/unblock": {
         const hosts = hostsIn(await readJson(request))
-        const next = blockedHosts.filter((host) => !hosts.includes(host))
-        return publish(base, next, `Allow ${hosts.join(", ")}`, response)
+        return publish(
+          { blockedHosts: blockedHosts.filter((h) => !hosts.includes(h)) },
+          `Unblock ${hosts.join(", ")}`,
+          response
+        )
+      }
+      case "POST /api/allow": {
+        const hosts = hostsIn(await readJson(request))
+        return publish(
+          { allowedHosts: [...new Set([...allowedHosts, ...hosts])] },
+          `Allow ${hosts.join(", ")}`,
+          response
+        )
+      }
+      case "POST /api/disallow": {
+        const hosts = hostsIn(await readJson(request))
+        return publish(
+          { allowedHosts: allowedHosts.filter((h) => !hosts.includes(h)) },
+          `Stop allowing ${hosts.join(", ")}`,
+          response
+        )
+      }
+      case "POST /api/attack": {
+        await readJson(request)
+        const ready = fleet
+          .snapshot()
+          .profiles.some(
+            ({ name, simulated }) => simulated && name === ATTACK.box
+          )
+        if (!ready)
+          throw new HttpError(409, "The attack needs the simulated fleet.")
+        for (const stream of streams)
+          stream.write("event: attack\ndata: {}\n\n")
+        return send(response, 202, { startedAt: Date.now() })
       }
       case "POST /api/policy": {
         const { text, note } = await readJson(request)
@@ -258,8 +294,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
           throw new HttpError(400, "Send `text`, the policy, up to 256 KiB.")
         }
         return publish(
-          text,
-          blockedHosts,
+          { base: text },
           typeof note === "string" && note ? note : "Edit policy",
           response
         )

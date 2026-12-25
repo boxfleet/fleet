@@ -1,6 +1,16 @@
 import { createHash, randomBytes } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 
+import {
+  evaluate,
+  parsePolicy,
+  type Outcome,
+} from "../../src/shared/dogwood.ts"
+import {
+  ATTACK,
+  STEP_MS,
+  type Act as PlainAct,
+} from "../../src/shared/scenario.ts"
 import type { FleetSnapshot, Revision } from "../../src/shared/types.ts"
 import {
   ControlPlane,
@@ -12,7 +22,6 @@ import {
   type DecisionInput,
 } from "../box-records.ts"
 import { encodeProtobuf, type Signal } from "../otlp.ts"
-import { evaluate, parsePolicy, type Outcome } from "./dogwood.ts"
 import { ROSTER, type Act, type SimulatedBox } from "./roster.ts"
 
 const HUB = process.env.HUB_URL ?? "http://127.0.0.1:4318"
@@ -67,6 +76,13 @@ class Box {
     this.install(revision)
   }
 
+  async attack() {
+    for (const { act } of ATTACK.steps) {
+      this.act(act)
+      await sleep(STEP_MS)
+    }
+  }
+
   async export() {
     if (this.batch.policy.length + this.batch.control.length === 0) return
     const batch = this.batch
@@ -111,9 +127,13 @@ class Box {
     this.batch.control.push(this.plane.record(input))
   }
 
-  private act(act: Act) {
+  private act(act: PlainAct) {
     if (act.kind === "http") {
-      const address = { host: act.host, port: "443" }
+      const address = {
+        host: act.host,
+        port: "443",
+        ...(act.ip4 && { ip4: act.ip4 }),
+      }
       const subject: DecisionInput["subject"] = [
         ["server.address", act.host],
         ["server.port", 443],
@@ -183,7 +203,7 @@ async function post(signal: Signal, request: object) {
   if (!response.ok) throw new Error(`hub answered ${response.status}`)
 }
 
-async function* hubEvents(): AsyncGenerator<Partial<FleetSnapshot>> {
+async function* hubEvents(): AsyncGenerator<Partial<FleetSnapshot> | "attack"> {
   const response = await fetch(`${HUB}/api/stream`)
   if (!response.ok || !response.body)
     throw new Error(`hub answered ${response.status}`)
@@ -195,6 +215,7 @@ async function* hubEvents(): AsyncGenerator<Partial<FleetSnapshot>> {
     const events = buffer.split("\n\n")
     buffer = events.pop() ?? ""
     for (const event of events) {
+      if (event.startsWith("event: attack")) yield "attack"
       const data = event.split("\n").find((line) => line.startsWith("data: "))
       if (data) yield JSON.parse(data.slice(6))
     }
@@ -239,6 +260,10 @@ for (;;) {
     console.log(`sim: ${boxes.length} simulated boxes report to ${HUB}`)
     let reported = false
     for await (const event of events) {
+      if (event === "attack") {
+        void boxes[ROSTER.findIndex(({ name }) => name === ATTACK.box)].attack()
+        continue
+      }
       if (!reported && current) {
         for (const box of boxes) box.reportAgain(current)
       }

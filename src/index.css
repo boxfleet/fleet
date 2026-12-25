@@ -7,80 +7,80 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Archivo Variable', sans-serif;
-    --font-mono: 'JetBrains Mono Variable', monospace;
-    --color-pass: var(--pass);
-    --color-stop: var(--stop);
-    --color-wait: var(--wait);
-    --color-good: var(--good);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+  --font-heading: var(--font-sans);
+  --font-sans: "Archivo Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", monospace;
+  --color-pass: var(--pass);
+  --color-stop: var(--stop);
+  --color-wait: var(--wait);
+  --color-good: var(--good);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
-    --radius: 0.625rem;
+  --radius: 0.625rem;
 }
 
 .dark {
-    --background: #15121b;
-    --foreground: #f3eee6;
-    --card: #1d1925;
-    --card-foreground: #f3eee6;
-    --popover: #221d2b;
-    --popover-foreground: #f3eee6;
-    --primary: #f3eee6;
-    --primary-foreground: #15121b;
-    --secondary: #2a2434;
-    --secondary-foreground: #f3eee6;
-    --muted: #241f2d;
-    --muted-foreground: #aca3b5;
-    --accent: #2f283a;
-    --accent-foreground: #f3eee6;
-    --destructive: #ff6f5b;
-    --border: #332c3e;
-    --input: #3d3549;
-    --ring: #aca3b5;
-    /* What happened to a request, and what state a box is in. */
-    --pass: #f3e3bf;
-    --stop: #ff6f5b;
-    --wait: #fbb315;
-    --good: #5ecf9f;
+  --background: #15121b;
+  --foreground: #f3eee6;
+  --card: #1d1925;
+  --card-foreground: #f3eee6;
+  --popover: #221d2b;
+  --popover-foreground: #f3eee6;
+  --primary: #f3eee6;
+  --primary-foreground: #15121b;
+  --secondary: #2a2434;
+  --secondary-foreground: #f3eee6;
+  --muted: #241f2d;
+  --muted-foreground: #aca3b5;
+  --accent: #2f283a;
+  --accent-foreground: #f3eee6;
+  --destructive: #ff6f5b;
+  --border: #332c3e;
+  --input: #3d3549;
+  --ring: #aca3b5;
+  /* What happened to a request, and what state a box is in. */
+  --pass: #f3e3bf;
+  --stop: #ff6f5b;
+  --wait: #fbb315;
+  --good: #5ecf9f;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    }
+  }
   body {
     @apply bg-background text-foreground antialiased;
-    }
+  }
   html {
     @apply font-sans;
-    }
+  }
 }
 
 @utility wide {
