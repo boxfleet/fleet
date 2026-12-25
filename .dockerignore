@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!tsconfig*.json
+!public
+!src
+!hub
+hub/bin
+hub/data
+hub/ui/dist
