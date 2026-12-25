@@ -112,7 +112,7 @@ func New(clock func() int64) *Fleet {
 		seen:     newOrdered[struct{}](),
 		findings: newOrdered[Finding](),
 		sensors:  newOrdered[Sensor](),
-		evidence: newEvidence(),
+		evidence: newEvidence(clock()),
 	}
 	f.clearChanges()
 	return f

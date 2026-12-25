@@ -77,12 +77,14 @@ sends its records to the same `/v1/logs`, and the hub compares the two:
 | `after_denial` | Box denied a request, and its connection still sent data |
 | `direct` | A process other than Box made a connection |
 | `blocked_host` | A box sent data to a host that the newest revision blocks |
-| `unrecorded` | Box sent data, and no decision explains it. The record can be lost |
+| `unrecorded` | Box sent data, and no decision explains it, or the box reports nothing at all |
 
 Each denial also counts how often a healthy sensor saw no data leave.
 
 - **Pod:** Box does not report its pod. The hub links a box to a container when that container alone has a matching
-  connection for three calls. Until then, only `direct` works for that pod.
+  connection for three calls. Until then, only `direct` and `unrecorded` work for that pod.
+- **Telemetry:** the hub knows the connections that bring it telemetry by their address. When address translation hides
+  that address, or when Box also sends telemetry elsewhere, those connections appear as `unrecorded`.
 - **Match:** a connection belongs to a decision when the same process opened it within 50 ms after the decision. When
   two calls overlap, the hub marks both as unclear and reports nothing.
 - **Memory:** the hub keeps closed connections and decisions for 10 minutes, and at most 50,000 connections. Above that

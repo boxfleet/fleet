@@ -235,6 +235,45 @@ func TestAcceptsOldRecordsAgainAfterASensorRestart(t *testing.T) {
 	assert.Equal(t, want.Denials, got.Denials)
 }
 
+func TestFindsABoxThatReportsNothing(t *testing.T) {
+	cases := []struct {
+		name string
+		act  func(*fleet.Fleet)
+		want int
+	}{
+		{"no telemetry", func(*fleet.Fleet) {}, 1},
+		{"a decision of a box with no known pod", func(f *fleet.Fleet) {
+			f.Ingest(checkout.Records(t, call{host: "github.com", verdict: "permit"}.decisions()...))
+		}, 0},
+		{"telemetry only", func(f *fleet.Fleet) { f.Sent("10.0.0.5:40000") }, 0},
+		{"a failed connection just before", func(f *fleet.Fleet) {
+			failed := call{at: -time.Second, extra: map[string]any{"box_sensor.connection.connected": false}}
+			f.Ingest(sensor.Records(t, failed.connection()))
+		}, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, now := newFleet()
+			f.Ingest(sensor.Records(t, call{bytes: 50}.connection()))
+			c.act(f)
+			want := []fleet.Finding{}
+			if c.want == 1 {
+				one := finding(fleet.Unrecorded, 0, 50, "")
+				one.BoxName = ""
+				want = append(want, one)
+			}
+			assert.Equal(t, want, withoutInternals(settle(f, now).Findings))
+		})
+	}
+}
+
+func TestIgnoresConnectionsFromBeforeTheHubStarted(t *testing.T) {
+	c := &clock{boxtest.At + 1}
+	f := fleet.New(c.read)
+	f.Ingest(sensor.Records(t, call{bytes: 50}.connection()))
+	assert.Equal(t, []fleet.Finding{}, settle(f, c).Findings)
+}
+
 func TestDoesNotGuessThePodOfABox(t *testing.T) {
 	f, c := newFleet()
 	for i := range 5 {

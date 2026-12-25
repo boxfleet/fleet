@@ -61,6 +61,9 @@ type observed struct {
 
 	attempt *attempt
 	flagged map[string]int64
+	// examined and explained tell whether a decision of an unlinked box can cover the connection.
+	examined  bool
+	explained bool
 }
 
 // container holds what the sensors saw of one container.
@@ -110,10 +113,12 @@ type evidence struct {
 	count      int
 	ignored    map[string]bool
 	lastRun    int64
+	since      int64
 }
 
-func newEvidence() *evidence {
+func newEvidence(since int64) *evidence {
 	return &evidence{
+		since:      since,
 		containers: map[string]*container{},
 		traces:     map[string]*trace{},
 		senders:    newOrdered[struct{}](),
@@ -294,6 +299,7 @@ func (f *Fleet) weigh() {
 			f.flag(Direct, c, seen, "")
 		}
 	}
+	f.findSilent(now)
 	f.explainDirect()
 	e.forget(now)
 }
@@ -482,6 +488,62 @@ func (f *Fleet) findUnrecorded(runID string, t *trace, attempts []*attempt, now 
 			f.flag(Unrecorded, t.container, o, "")
 		}
 	}
+}
+
+// findSilent finds traffic of a container that no box reports. A box that sends no telemetry has no
+// run, so nothing else in the hub shows it.
+func (f *Fleet) findSilent(now int64) {
+	var unlinked []*attempt
+	for _, t := range f.evidence.traces {
+		if t.container != nil {
+			continue
+		}
+		for _, a := range t.attempts.all {
+			if a.connect != nil {
+				unlinked = append(unlinked, a)
+			}
+		}
+	}
+	slices.SortFunc(unlinked, func(a, b *attempt) int { return cmp.Compare(a.at, b.at) })
+	for _, c := range f.evidence.containers {
+		if c.run != "" {
+			continue
+		}
+		for i, o := range c.boxes {
+			if o.startedAt/int64(time.Millisecond) < f.evidence.since || now-o.received < unrecordedAfter {
+				continue
+			}
+			if !o.examined {
+				_, telemetry := f.evidence.senders.get(o.local)
+				o.examined, o.explained = true, telemetry || covered(o, unlinked) || retried(o, c.boxes[:i])
+			}
+			if !o.explained && o.bytes > 0 {
+				f.flag(Unrecorded, c, o, "")
+			}
+		}
+	}
+}
+
+func covered(o *observed, sorted []*attempt) bool {
+	first, _ := slices.BinarySearchFunc(sorted, o.startedAt-pairWindow, func(a *attempt, at int64) int {
+		return cmp.Compare(a.at, at)
+	})
+	for _, a := range sorted[first:] {
+		if a.at > o.startedAt {
+			break
+		}
+		if a.fits(o, pairWindow) {
+			return true
+		}
+	}
+	return false
+}
+
+// retried tells whether Box can have opened this connection because an earlier one failed.
+func retried(o *observed, earlier []*observed) bool {
+	return slices.ContainsFunc(earlier, func(e *observed) bool {
+		return !e.connected && e.pid == o.pid && e.port == o.port && o.startedAt-e.startedAt <= retryWindow
+	})
 }
 
 // flag counts a connection once for each kind of finding, and adds the bytes that it sends later.

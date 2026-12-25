@@ -41,7 +41,7 @@ const KINDS: Record<
   unrecorded: {
     title: "No decision",
     meaning:
-      "Box sent this data, but the hub has no decision that explains it. The record can be lost.",
+      "Box sent this data, but the hub has no decision that explains it. The box can have no working telemetry, or this can be traffic of Box itself, such as telemetry to another collector.",
     icon: FileQuestion,
     tone: "text-wait",
   },
