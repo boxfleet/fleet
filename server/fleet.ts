@@ -4,16 +4,24 @@ import type {
   BoxProfile,
   BoxRun,
   Decision,
+  Denial,
   FleetDelta,
   FleetSnapshot,
   HostStat,
   Revision,
+  Route,
+  RuleHits,
 } from "../src/shared/types.ts"
 import { SILENT_AFTER_MS } from "../src/shared/coverage.ts"
+import { add, newTrend } from "../src/shared/trend.ts"
+import { trim } from "../src/shared/trim.ts"
 import type { AttributeValue, Attributes, OtlpRecord } from "./otlp.ts"
 
 const MAX_RUNS = 2_000
 const MAX_HOSTS = 500
+const MAX_ROUTES = 2_000
+const MAX_DENIALS = 500
+const MAX_RULES = 500
 const MAX_DECISIONS = 400
 const MAX_SEEN = 20_000
 const ENDED_RUN_TTL_MS = 60_000
@@ -33,18 +41,31 @@ const texts = (value: AttributeValue | undefined): string[] =>
     ? value.filter((item): item is string => typeof item === "string")
     : []
 
-/** Drops the oldest entries, because an agent chooses how many hosts and records it makes. */
-function trim<T>(entries: Map<string, T> | Set<string>, limit: number) {
-  for (const key of entries.keys()) {
-    if (entries.size <= limit) return
-    entries.delete(key)
-  }
+/** What was denied, without the parts that differ each time, such as a port or a path in a URL. */
+function targetOf({ action, host, method, file, command, resource }: Decision) {
+  if (host) return `${method ?? ""} ${host}`
+  return `${action} ${file ?? command ?? resource}`
+}
+
+/** Moves the entry to the end, so that `trim` drops the entry that is quiet for longest. */
+function renew<T>(
+  entries: Map<string, T>,
+  key: string,
+  value: T,
+  limit: number
+) {
+  entries.delete(key)
+  entries.set(key, value)
+  trim(entries, limit)
 }
 
 export class Fleet {
   private readonly runs = new Map<string, BoxRun>()
   private readonly profiles = new Map<string, BoxProfile>()
   private readonly hosts = new Map<string, HostStat>()
+  private readonly routes = new Map<string, Route>()
+  private readonly denials = new Map<string, Denial>()
+  private readonly ruleHits = new Map<string, RuleHits>()
   private readonly seen = new Set<string>()
   private decisions: Decision[] = []
   private revisions: Revision[] = []
@@ -52,6 +73,9 @@ export class Fleet {
   private changedRuns = new Set<string>()
   private removedRuns = new Set<string>()
   private changedHosts = new Set<string>()
+  private changedRoutes = new Set<string>()
+  private changedDenials = new Set<string>()
+  private changedRules = new Set<string>()
   private changedProfiles = new Set<string>()
   private newDecisions: Decision[] = []
   private newRevisions: Revision[] = []
@@ -126,6 +150,9 @@ export class Fleet {
       runs: [...this.runs.values()],
       profiles: [...this.profiles.values()],
       hosts: [...this.hosts.values()],
+      routes: [...this.routes.values()],
+      denials: [...this.denials.values()],
+      ruleHits: [...this.ruleHits.values()],
       decisions: this.decisions,
       revisions: this.revisions,
     }
@@ -161,12 +188,24 @@ export class Fleet {
         (name) => this.profiles.get(name) ?? []
       ),
       hosts: [...this.changedHosts].flatMap((h) => this.hosts.get(h) ?? []),
+      routes: [...this.changedRoutes].flatMap(
+        (key) => this.routes.get(key) ?? []
+      ),
+      denials: [...this.changedDenials].flatMap(
+        (key) => this.denials.get(key) ?? []
+      ),
+      ruleHits: [...this.changedRules].flatMap(
+        (key) => this.ruleHits.get(key) ?? []
+      ),
       decisions: this.newDecisions,
       revisions: this.newRevisions,
     }
     this.changedRuns = new Set()
     this.removedRuns = new Set()
     this.changedHosts = new Set()
+    this.changedRoutes = new Set()
+    this.changedDenials = new Set()
+    this.changedRules = new Set()
     this.changedProfiles = new Set()
     this.newDecisions = []
     this.newRevisions = []
@@ -229,10 +268,58 @@ export class Fleet {
 
     this.decisions = [...this.decisions, decision].slice(-MAX_DECISIONS)
     this.newDecisions = [...this.newDecisions, decision].slice(-MAX_DECISIONS)
-    // One HTTP call is two decisions, so a permitted connection waits for its request.
-    if (decision.host && (decision.method || decision.verdict === "deny")) {
-      this.visit(decision.host, decision.verdict)
+    // One HTTP call is two decisions, so a connection that goes ahead waits for its request.
+    const goesAhead = decision.verdict === "permit" || !decision.enforced
+    if (!decision.host || decision.method || !goesAhead) {
+      if (decision.host) this.visit(decision.host, decision.verdict)
+      this.travel(decision)
     }
+    this.hit(decision.rule)
+    if (decision.verdict === "deny") this.deny(decision)
+  }
+
+  private travel({ boxName, host, verdict }: Decision) {
+    const now = this.clock()
+    const key = `${boxName} ${host ?? ""}`
+    const { permits, denies } = this.routes.get(key) ?? {
+      permits: newTrend(now),
+      denies: newTrend(now),
+    }
+    const route: Route = {
+      boxName,
+      host,
+      permits: verdict === "permit" ? add(permits, now) : permits,
+      denies: verdict === "deny" ? add(denies, now) : denies,
+    }
+    renew(this.routes, key, route, MAX_ROUTES)
+    this.changedRoutes.add(key)
+  }
+
+  private deny(decision: Decision) {
+    const now = this.clock()
+    const { boxName, rule, enforced, method } = decision
+    const idOf = (what: Decision) =>
+      JSON.stringify([boxName, rule, enforced, targetOf(what)])
+    // Log-only mode denies the connection and then its request. The first row covers both.
+    const connection = idOf({ ...decision, method: undefined })
+    if (method && !enforced && this.denials.has(connection)) return
+    const id = idOf(decision)
+    const known = this.denials.get(id)
+    const denial: Denial = {
+      id,
+      latest: decision,
+      count: (known?.count ?? 0) + 1,
+      firstAt: known?.firstAt ?? decision.at,
+      trend: add(known?.trend ?? newTrend(now), now),
+    }
+    renew(this.denials, id, denial, MAX_DENIALS)
+    this.changedDenials.add(id)
+  }
+
+  private hit(rule: string) {
+    const hits = (this.ruleHits.get(rule)?.hits ?? 0) + 1
+    renew(this.ruleHits, rule, { rule, hits }, MAX_RULES)
+    this.changedRules.add(rule)
   }
 
   private visit(host: string, verdict: Decision["verdict"]) {
@@ -245,9 +332,7 @@ export class Fleet {
     if (verdict === "permit") stat.permits++
     else stat.denies++
     stat.lastSeenAt = this.clock()
-    this.hosts.delete(host)
-    this.hosts.set(host, stat)
-    trim(this.hosts, MAX_HOSTS)
+    renew(this.hosts, host, stat, MAX_HOSTS)
     this.changedHosts.add(host)
   }
 

@@ -1,14 +1,7 @@
+import type { Act as PlainAct } from "../../src/shared/scenario.ts"
 import type { BoxProfile, Enforcement } from "../../src/shared/types.ts"
 
-export type Act =
-  | { kind: "http"; host: string; method: string; path: string; weight: number }
-  | { kind: "shell"; program: string; args: string[]; weight: number }
-  | {
-      kind: "file"
-      action: "fs:read" | "fs:write" | "fs:delete"
-      path: string
-      weight: number
-    }
+export type Act = PlainAct & { weight: number }
 
 export interface SimulatedBox extends Omit<
   BoxProfile,

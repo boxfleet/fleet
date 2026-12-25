@@ -48,11 +48,7 @@
     "permitted",
     "policy_pending"
   ],
-  "scopes": [
-    "strands-box.control",
-    "strands-box.mcp",
-    "strands-box.policy"
-  ],
+  "scopes": ["strands-box.control", "strands-box.mcp", "strands-box.policy"],
   "eventName": "strands.box.policy.decision",
   "principal": "agent:self",
   "severity": {

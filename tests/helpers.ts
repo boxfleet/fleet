@@ -45,6 +45,7 @@ export const revision = (overrides: Partial<Revision> = {}): Revision => ({
   digest: `sha256:${"ab".repeat(32)}`,
   base: "",
   blockedHosts: [],
+  allowedHosts: [],
   text: "",
   note: "",
   createdAt: 1_000,

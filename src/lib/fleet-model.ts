@@ -110,6 +110,21 @@ export function ageOf(at: number, now: number): string {
   return minutes < 60 ? `${minutes}m ago` : `${Math.round(minutes / 60)}h ago`
 }
 
+const ACTIONS: Record<string, string> = {
+  "fs:read": "Read a file",
+  "fs:write": "Write a file",
+  "fs:delete": "Delete a file",
+  "fs:move": "Move a file",
+  "net:connect": "Connect",
+  "http:request": "Send a request",
+  "websocket:connect": "Open a WebSocket",
+  "shell:exec": "Run a command",
+  "shell:spawn": "Start a program",
+  "mcp:call": "Call a tool",
+}
+
+export const actionText = (action: string) => ACTIONS[action] ?? action
+
 export function summaryOf(decision: Decision): string {
   if (decision.host) {
     return decision.method

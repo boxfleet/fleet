@@ -1,3 +1,4 @@
+import { DEFAULT_DENY } from "../src/shared/dogwood.ts"
 import { randomBytes } from "node:crypto"
 
 /**
@@ -52,8 +53,6 @@ export interface ControlInput {
   enforcement?: "enforce" | "log_only"
   digest?: string
 }
-
-export const DEFAULT_DENY = "<default-deny>"
 
 const DENY_REASONS: Record<string, string> = {
   forbidden: "a forbid rule matched",

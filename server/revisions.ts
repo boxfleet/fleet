@@ -23,15 +23,20 @@ export class RevisionStore {
     this.index = join(directory, "revisions.json")
     mkdirSync(directory, { recursive: true })
     this.revisions = this.read()
-    if (this.revisions.length === 0) this.publish(base, [], "Baseline")
+    if (this.revisions.length === 0) this.publish(base, [], [], "Baseline")
   }
 
   get current(): Revision {
     return this.revisions[this.revisions.length - 1]
   }
 
-  publish(base: string, blockedHosts: string[], note: string): Revision {
-    const text = renderPolicy(base, blockedHosts)
+  publish(
+    base: string,
+    blockedHosts: string[],
+    allowedHosts: string[],
+    note: string
+  ): Revision {
+    const text = renderPolicy(base, blockedHosts, allowedHosts)
     const digest = digestOf(text)
     const rev = (this.revisions.at(-1)?.rev ?? 0) + 1
     const revision: Revision = {
@@ -40,6 +45,7 @@ export class RevisionStore {
       digest,
       base,
       blockedHosts,
+      allowedHosts,
       text,
       note,
       createdAt: Date.now(),
@@ -52,7 +58,12 @@ export class RevisionStore {
 
   private read(): Revision[] {
     try {
-      return JSON.parse(readFileSync(this.index, "utf8"))
+      const saved: Revision[] = JSON.parse(readFileSync(this.index, "utf8"))
+      // Revisions from before the hub could allow a host have no list.
+      return saved.map((revision) => ({
+        ...revision,
+        allowedHosts: revision.allowedHosts ?? [],
+      }))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
       throw error

@@ -15,11 +15,23 @@ export interface Layout {
 
 type Fate = "pass" | "stop" | "leak"
 
+export interface Lane {
+  from: string
+  to: string
+  /** 0 to 1, against the busiest lane. */
+  volume: number
+  /** Nothing gets past the policy, so the lane ends at the gate. */
+  closed: boolean
+  /** "ghost" shows what a planned block would stop. */
+  look: "normal" | "focus" | "faint" | "ghost"
+}
+
 interface Flight {
   decision: Decision
   to: string
   fate: Fate
   startAt: number
+  faint: boolean
 }
 
 const COLORS: Record<Fate, string> = {
@@ -29,10 +41,16 @@ const COLORS: Record<Fate, string> = {
 }
 const LEG_MS = 750
 const BURST_MS = 900
-const LANE_MS = 9_000
 const TRAIL = 0.16
 const MAX_FLIGHTS = 220
 const HIT_RADIUS = 20
+const FAINT = 0.1
+const LANE_ALPHA: Record<Lane["look"], number> = {
+  normal: 0.22,
+  focus: 0.6,
+  faint: 0.05,
+  ghost: 0.9,
+}
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)
 
@@ -56,10 +74,7 @@ function curve(context: CanvasRenderingContext2D, from: Point, to: Point) {
 /** Draws each decision as a dot that leaves its box and meets the policy at the gate. */
 export class TrafficRenderer {
   private flights: Flight[] = []
-  private readonly lanes = new Map<
-    string,
-    { from: string; to: string; at: number }
-  >()
+  private lanes: Lane[] = []
   private layout: Layout | undefined
   private frame = 0
   private readonly context: CanvasRenderingContext2D
@@ -96,25 +111,29 @@ export class TrafficRenderer {
     this.context.setTransform(scale, 0, 0, scale, 0, 0)
   }
 
-  launch(decision: Decision, to: string) {
+  setLanes(lanes: Lane[]) {
+    this.lanes = lanes
+  }
+
+  launch(
+    decision: Decision,
+    to: string,
+    look: { faint: boolean; ghost: boolean }
+  ) {
     const fate: Fate =
-      decision.verdict === "permit"
+      decision.verdict === "permit" && !look.ghost
         ? "pass"
-        : decision.enforced
+        : decision.enforced || look.ghost
           ? "stop"
           : "leak"
     const now = performance.now()
-    this.lanes.set(`${decision.runId}>${to}`, {
-      from: decision.runId,
-      to,
-      at: now,
-    })
     // The hub sends decisions in groups, so spread them out.
     this.flights.push({
       decision,
       to,
       fate,
       startAt: now + Math.random() * 350,
+      faint: look.faint,
     })
     if (this.flights.length > MAX_FLIGHTS) this.flights.shift()
   }
@@ -124,6 +143,7 @@ export class TrafficRenderer {
     const now = performance.now()
     let best: { decision: Decision; distance: number } | undefined
     for (const flight of this.flights) {
+      if (flight.faint) continue
       const place = this.placeOf(flight, now)
       if (!place) continue
       const distance = Math.hypot(place.x - point.x, place.y - point.y)
@@ -163,7 +183,7 @@ export class TrafficRenderer {
     const { context, layout } = this
     if (!layout) return
     context.clearRect(0, 0, layout.width, layout.height)
-    this.drawLanes(now)
+    this.drawLanes()
     this.flights = this.flights.filter((flight) => {
       const life = flight.fate === "stop" ? LEG_MS + BURST_MS : LEG_MS * 2 + 250
       return now - flight.startAt < life
@@ -172,23 +192,28 @@ export class TrafficRenderer {
     context.globalAlpha = 1
   }
 
-  private drawLanes(now: number) {
+  private drawLanes() {
     const { context } = this
-    context.lineWidth = 1
-    context.strokeStyle = "#aca3b5"
-    for (const [key, lane] of this.lanes) {
-      const age = (now - lane.at) / LANE_MS
-      if (age >= 1) {
-        this.lanes.delete(key)
-        continue
-      }
-      const ends = this.ends(lane.from, lane.to)
+    for (const { from, to, volume, closed, look } of this.lanes) {
+      const ends = this.ends(from, to)
       if (!ends) continue
-      context.globalAlpha = 0.2 * (1 - age)
+      const isStopped = closed || look === "ghost"
+      context.lineWidth = 1 + 4 * volume ** 1.5
+      context.strokeStyle = isStopped ? COLORS.stop : "#aca3b5"
+      context.globalAlpha =
+        LANE_ALPHA[look] * (look === "normal" ? 0.4 + 0.6 * volume : 1)
       context.beginPath()
       curve(context, ends.start, ends.gate)
+      if (!isStopped) curve(context, ends.gate, ends.end)
+      context.stroke()
+      if (look !== "ghost") continue
+      context.lineWidth = 1
+      context.globalAlpha = 0.45
+      context.setLineDash([3, 6])
+      context.beginPath()
       curve(context, ends.gate, ends.end)
       context.stroke()
+      context.setLineDash([])
     }
   }
 
@@ -202,6 +227,13 @@ export class TrafficRenderer {
       flight.fate === "stop" && age < LEG_MS ? COLORS.pass : COLORS[flight.fate]
     context.fillStyle = color
     context.strokeStyle = color
+    if (flight.faint) {
+      context.globalAlpha = FAINT
+      context.beginPath()
+      context.arc(place.x, place.y, 3, 0, Math.PI * 2)
+      context.fill()
+      return
+    }
 
     if (flight.fate === "stop" && age >= LEG_MS) {
       this.drawStop(ends.gate, (age - LEG_MS) / BURST_MS)

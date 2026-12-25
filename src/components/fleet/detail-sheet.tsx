@@ -1,5 +1,5 @@
-import { Ban, Undo2 } from "lucide-react"
-import { useState, type ReactNode } from "react"
+import { Ban, CircleCheck, Undo2 } from "lucide-react"
+import { useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -20,8 +20,15 @@ import {
   summaryOf,
   type FleetBox,
 } from "@/lib/fleet-model"
-import { blockHosts, unblockHosts, type FleetView } from "@/lib/fleet-store"
+import {
+  allowHosts,
+  disallowHosts,
+  unblockHosts,
+  type FleetView,
+} from "@/lib/fleet-store"
 import { evidenceOf } from "@/shared/coverage"
+import { parsePolicy, type Rule } from "@/shared/dogwood"
+import { reachOf, sentenceOf } from "@/shared/policy-reading"
 import { isBlockableHost } from "@/shared/policy"
 import { AGENTS, serviceOf } from "@/shared/services"
 import type { Decision } from "@/shared/types"
@@ -43,6 +50,20 @@ interface Props {
   boxes: FleetBox[]
   selection: Selection | undefined
   onSelect: (selection: Selection | undefined) => void
+  onPreview: (app: string) => void
+  onRule: (rule: string) => void
+}
+
+/** `undefined` when this page cannot parse the current policy. */
+function useRules(view: FleetView): Rule[] | undefined {
+  const text = desiredOf(view)?.text
+  return useMemo(() => {
+    try {
+      return text === undefined ? undefined : parsePolicy(text)
+    } catch {
+      return undefined
+    }
+  }, [text])
 }
 
 const Facts = ({ children }: { children: ReactNode }) => (
@@ -182,30 +203,43 @@ function DestinationDetail({
   view,
   id,
   onSelect,
+  onPreview,
 }: {
   view: FleetView
   id: string
   onSelect: Props["onSelect"]
+  onPreview: Props["onPreview"]
 }) {
   const [busy, setBusy] = useState(false)
   const destination = destinationsOf(view).find((d) => d.service.id === id)
   const service = destination?.service ?? serviceById(id)
   const blocked = destination?.blocked ?? false
   const blockable = service.domains.every(isBlockableHost)
+  const rules = useRules(view)
+  const hosts = destination?.hosts ?? []
+  const allowed = hosts.filter((host) =>
+    desiredOf(view)?.allowedHosts.includes(host)
+  )
+  const refused = rules
+    ? hosts.filter(
+        (host) =>
+          isBlockableHost(host) && reachOf(rules, host).reach === "denied"
+      )
+    : []
   const recent = view.decisions
     .filter((d) => d.host && serviceOf(d.host).id === id && destinationIdOf(d))
     .slice(-12)
     .reverse()
 
-  async function change() {
+  async function change(
+    send: typeof allowHosts,
+    names: string[],
+    result: string
+  ) {
     setBusy(true)
     try {
-      const revision = await (blocked ? unblockHosts : blockHosts)(
-        service.domains
-      )
-      toast(
-        `Policy r${revision.rev} published. ${service.name} is ${blocked ? "no longer blocked" : "blocked"}.`
-      )
+      const revision = await send(names)
+      toast(`Policy r${revision.rev} published. ${result}`)
       onSelect(undefined)
     } catch (error) {
       toast.error((error as Error).message)
@@ -223,26 +257,78 @@ function DestinationDetail({
         <SheetDescription>{destination?.hosts.join(", ")}</SheetDescription>
       </SheetHeader>
       <div className="space-y-6 overflow-y-auto px-4 pb-6">
-        <div className="space-y-3 rounded-lg border p-4">
-          <p className="text-sm">
-            {blocked
-              ? "Every agent is blocked from this service. If you remove the block, the other rules decide."
-              : "A block adds one forbid rule for each domain. A forbid rule overrides every permit."}
-          </p>
-          <p className="font-mono text-xs text-muted-foreground">
-            {service.domains.join(", ")}
-          </p>
-          <Button
-            onClick={change}
-            disabled={busy || !blockable}
-            variant={blocked ? "secondary" : "default"}
+        {!blocked && refused.length > 0 && (
+          <Choice
+            text="No rule permits this, so Box denies it. Allow it only if the agents need it for their work."
+            hosts={refused}
           >
-            {blocked ? <Undo2 aria-hidden /> : <Ban aria-hidden />}
-            {blocked
-              ? "Remove the block"
-              : `Block ${service.name} for all agents`}
-          </Button>
-        </div>
+            <Button
+              disabled={busy}
+              onClick={() =>
+                change(
+                  allowHosts,
+                  refused,
+                  `Agents can reach ${refused.join(", ")}.`
+                )
+              }
+            >
+              <CircleCheck aria-hidden /> Allow for all agents
+            </Button>
+          </Choice>
+        )}
+        {!blocked && allowed.length > 0 && (
+          <Choice
+            text="You allowed this for every agent. If you stop, the other rules decide."
+            hosts={allowed}
+          >
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                change(
+                  disallowHosts,
+                  allowed,
+                  `The other rules decide on ${allowed.join(", ")}.`
+                )
+              }
+            >
+              <Undo2 aria-hidden /> Stop allowing
+            </Button>
+          </Choice>
+        )}
+        {blocked ? (
+          <Choice
+            text="Every agent is blocked from this service. If you remove the block, the other rules decide."
+            hosts={service.domains}
+          >
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                change(
+                  unblockHosts,
+                  service.domains,
+                  `${service.name} is no longer blocked.`
+                )
+              }
+            >
+              <Undo2 aria-hidden /> Remove the block
+            </Button>
+          </Choice>
+        ) : (
+          <Choice
+            text="A block adds one forbid rule for each domain. A forbid rule overrides every permit."
+            hosts={service.domains}
+          >
+            <Button
+              variant={refused.length > 0 ? "secondary" : "default"}
+              disabled={busy || !blockable}
+              onClick={() => onPreview(id)}
+            >
+              <Ban aria-hidden /> Preview a block
+            </Button>
+          </Choice>
+        )}
         <section>
           <h3 className="mb-2 text-sm font-medium">Recent decisions</h3>
           <DecisionList decisions={recent} now={view.now} onSelect={onSelect} />
@@ -252,15 +338,37 @@ function DestinationDetail({
   )
 }
 
+const Choice = ({
+  text,
+  hosts,
+  children,
+}: {
+  text: string
+  hosts: string[]
+  children: ReactNode
+}) => (
+  <div className="space-y-3 rounded-lg border p-4">
+    <p className="text-sm">{text}</p>
+    <p className="font-mono text-xs text-muted-foreground">
+      {hosts.join(", ")}
+    </p>
+    {children}
+  </div>
+)
+
 function DecisionDetail({
   view,
   decision,
   onSelect,
+  onRule,
 }: {
   view: FleetView
   decision: Decision
   onSelect: Props["onSelect"]
+  onRule: Props["onRule"]
 }) {
+  const rule = useRules(view)?.find(({ id }) => id === decision.rule)
+  const sentence = rule && sentenceOf(rule)
   const service = serviceById(destinationIdOf(decision) ?? decision.host ?? "")
   return (
     <>
@@ -284,6 +392,9 @@ function DecisionDetail({
           {decision.description && (
             <p className="mt-2 text-sm">{decision.description}</p>
           )}
+          {!decision.description && sentence && (
+            <p className="mt-2 text-sm">{sentence}</p>
+          )}
         </div>
         <Facts>
           <Fact name="Rule">
@@ -304,6 +415,11 @@ function DecisionDetail({
           )}
         </Facts>
         <div className="flex flex-wrap gap-2">
+          {rule && (
+            <Button variant="secondary" onClick={() => onRule(rule.id)}>
+              Show the rule
+            </Button>
+          )}
           {view.runs.has(decision.runId) && (
             <Button
               variant="secondary"
@@ -331,7 +447,14 @@ function DecisionDetail({
   )
 }
 
-export function DetailSheet({ view, boxes, selection, onSelect }: Props) {
+export function DetailSheet({
+  view,
+  boxes,
+  selection,
+  onSelect,
+  onPreview,
+  onRule,
+}: Props) {
   const box =
     selection?.kind === "box"
       ? boxes.find(({ run }) => run.runId === selection.runId)
@@ -358,6 +481,7 @@ export function DetailSheet({ view, boxes, selection, onSelect }: Props) {
             view={view}
             id={selection.id}
             onSelect={onSelect}
+            onPreview={onPreview}
           />
         )}
         {selection?.kind === "decision" && (
@@ -365,6 +489,7 @@ export function DetailSheet({ view, boxes, selection, onSelect }: Props) {
             view={view}
             decision={selection.decision}
             onSelect={onSelect}
+            onRule={onRule}
           />
         )}
       </SheetContent>

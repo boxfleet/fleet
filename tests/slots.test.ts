@@ -33,3 +33,9 @@ test("a blocked service keeps its slot", () => {
   const seen = [at("a", NOW - 60_000, true), at("b", NOW), at("c", NOW)]
   expect(placeServices(["a", "b"], seen, 2, NOW)).toEqual(["a", "b"])
 })
+
+test("an empty map has the same order after each reload", () => {
+  const seen = [at("slack", NOW), at("npm", NOW - 1), at("old", NOW - 9_000)]
+  expect(placeServices([], seen, 2, NOW)).toEqual(["npm", "slack"])
+  expect(placeServices([], seen.toReversed(), 2, NOW)).toEqual(["npm", "slack"])
+})

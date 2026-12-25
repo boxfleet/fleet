@@ -1,16 +1,20 @@
 import { useSyncExternalStore } from "react"
 
+import { trim } from "@/shared/trim"
 import type {
   BoxProfile,
   BoxRun,
   Decision,
+  Denial,
   FleetDelta,
   FleetSnapshot,
   HostStat,
   Revision,
+  Route,
 } from "@/shared/types"
 
 const MAX_DECISIONS = 400
+const MAX_ENTRIES = 2_000
 /** Three missed heartbeats. A proxy can hold a stream open after the hub behind it is gone. */
 const STALE_AFTER_MS = 6_000
 
@@ -22,6 +26,9 @@ export interface FleetView {
   runs: Map<string, BoxRun>
   profiles: Map<string, BoxProfile>
   hosts: Map<string, HostStat>
+  routes: Map<string, Route>
+  denials: Map<string, Denial>
+  ruleHits: Map<string, number>
   decisions: Decision[]
   revisions: Revision[]
 }
@@ -33,6 +40,9 @@ let view: FleetView = {
   runs: new Map(),
   profiles: new Map(),
   hosts: new Map(),
+  routes: new Map(),
+  denials: new Map(),
+  ruleHits: new Map(),
   decisions: [],
   revisions: [],
 }
@@ -50,9 +60,15 @@ function update(next: Partial<FleetView>) {
 function merged<T>(into: Map<string, T>, items: T[], key: (item: T) => string) {
   if (items.length === 0) return into
   const next = new Map(into)
-  for (const item of items) next.set(key(item), item)
+  for (const item of items) {
+    next.delete(key(item))
+    next.set(key(item), item)
+  }
+  trim(next, MAX_ENTRIES)
   return next
 }
+
+const routeKey = ({ boxName, host }: Route) => `${boxName} ${host ?? ""}`
 
 let heardAt = 0
 
@@ -72,6 +88,9 @@ function openStream() {
       runs: merged(new Map(), snapshot.runs, (run) => run.runId),
       profiles: merged(new Map(), snapshot.profiles, (p) => p.boxName),
       hosts: merged(new Map(), snapshot.hosts, (host) => host.host),
+      routes: merged(new Map(), snapshot.routes, routeKey),
+      denials: merged(new Map(), snapshot.denials, (denial) => denial.id),
+      ruleHits: new Map(snapshot.ruleHits.map((r) => [r.rule, r.hits])),
       decisions: snapshot.decisions,
       revisions: snapshot.revisions,
     })
@@ -86,6 +105,14 @@ function openStream() {
       runs,
       profiles: merged(view.profiles, delta.profiles, (p) => p.boxName),
       hosts: merged(view.hosts, delta.hosts, (host) => host.host),
+      routes: merged(view.routes, delta.routes, routeKey),
+      denials: merged(view.denials, delta.denials, (denial) => denial.id),
+      ruleHits: delta.ruleHits.length
+        ? new Map([
+            ...view.ruleHits,
+            ...delta.ruleHits.map((r) => [r.rule, r.hits] as const),
+          ])
+        : view.ruleHits,
       decisions: [...view.decisions, ...delta.decisions].slice(-MAX_DECISIONS),
       revisions: [...view.revisions, ...delta.revisions],
     })
@@ -130,7 +157,7 @@ export function onDecisions(listener: (decisions: Decision[]) => void) {
   return () => void decisionListeners.delete(listener)
 }
 
-async function send(path: string, body: object): Promise<Revision> {
+async function send<T = Revision>(path: string, body: object): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -143,5 +170,9 @@ async function send(path: string, body: object): Promise<Revision> {
 
 export const blockHosts = (hosts: string[]) => send("/api/block", { hosts })
 export const unblockHosts = (hosts: string[]) => send("/api/unblock", { hosts })
+export const allowHosts = (hosts: string[]) => send("/api/allow", { hosts })
+export const disallowHosts = (hosts: string[]) =>
+  send("/api/disallow", { hosts })
+export const startAttack = () => send<{ startedAt: number }>("/api/attack", {})
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })
