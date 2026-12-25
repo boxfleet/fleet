@@ -6,7 +6,10 @@ import {
   CircleSlash,
   CircleX,
   Eye,
+  CircleHelp,
   Globe,
+  Lock,
+  LockOpen,
   ShieldX,
   Terminal,
   Waypoints,
@@ -15,6 +18,7 @@ import {
 
 import { cn } from "@/lib/utils"
 import { COVERAGE_LABEL, LOCAL_ID } from "@/lib/fleet-model"
+import type { PathState } from "@/shared/attack-paths"
 import type { Coverage } from "@/shared/coverage"
 import { AGENTS, SERVICES, type Service } from "@/shared/services"
 import type { AgentKind, Decision } from "@/shared/types"
@@ -155,6 +159,45 @@ export function VerdictMark({
     </span>
   )
 }
+
+const PATH_MARK: Record<
+  PathState,
+  { icon: LucideIcon; tone: string; label: string }
+> = {
+  open: { icon: LockOpen, tone: "text-stop", label: "Open" },
+  stopped: { icon: Lock, tone: "text-good", label: "Stopped" },
+  unknown: { icon: CircleHelp, tone: "text-wait", label: "Unknown" },
+}
+
+export const pathLabel = (state: PathState) => PATH_MARK[state].label
+
+export function PathMark({
+  state,
+  className,
+}: {
+  state: PathState
+  className?: string
+}) {
+  const { icon: Icon, tone, label } = PATH_MARK[state]
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 align-middle whitespace-nowrap",
+        className
+      )}
+    >
+      <Icon aria-hidden className={cn("size-3.5 shrink-0", tone)} />
+      {label}
+    </span>
+  )
+}
+
+/** Marks a result that this page calculated and that no box tried. */
+export const PredictedBadge = () => (
+  <span className="inline-flex h-5 items-center rounded-full border border-dashed border-wait/70 px-2 text-xs font-medium text-wait">
+    Predicted
+  </span>
+)
 
 export const LOCAL_SERVICE: Service = {
   id: LOCAL_ID,

@@ -436,12 +436,17 @@ function holds(when: Expression, input: Record<string, string>): boolean {
   }
 }
 
-function applies(rule: Rule, action: string, input: Record<string, string>) {
+/** `undefined` when the request does not say enough to decide. */
+function applies(
+  rule: Rule,
+  action: string,
+  input: Record<string, string>
+): boolean | undefined {
   if (rule.actions.length > 0 && !rule.actions.includes(action)) return false
   try {
     return holds(rule.when, input)
   } catch (error) {
-    if (error instanceof MissingField) return false
+    if (error instanceof MissingField) return undefined
     throw error
   }
 }
@@ -462,6 +467,21 @@ export function evaluate(
     rule: decided.id,
     description: decided.description,
   }
+}
+
+/** A rule that `evaluate` left out and that would change its outcome if it applies. */
+export function doubtOf(
+  rules: Rule[],
+  action: string,
+  input: Record<string, string>
+): Rule | undefined {
+  const { verdict, cause } = evaluate(rules, action, input)
+  if (cause === "forbidden") return undefined
+  const other = verdict === "permit" ? "forbid" : "permit"
+  return rules.find(
+    (rule) =>
+      rule.effect === other && applies(rule, action, input) === undefined
+  )
 }
 
 /** Whether a condition holds a part that this reader does not understand. */

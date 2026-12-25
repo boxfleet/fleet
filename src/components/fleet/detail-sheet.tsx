@@ -26,6 +26,7 @@ import {
   unblockHosts,
   type FleetView,
 } from "@/lib/fleet-store"
+import type { PathRow } from "@/lib/box-paths"
 import { evidenceOf } from "@/shared/coverage"
 import { parsePolicy, type Rule } from "@/shared/dogwood"
 import { reachOf, sentenceOf } from "@/shared/policy-reading"
@@ -39,15 +40,18 @@ import {
   ServiceLogo,
   VerdictMark,
 } from "./marks"
+import { BoxPathList, PathDetail } from "./path-detail"
 
 export type Selection =
   | { kind: "box"; runId: string }
   | { kind: "destination"; id: string }
   | { kind: "decision"; decision: Decision }
+  | { kind: "path"; id: string }
 
 interface Props {
   view: FleetView
   boxes: FleetBox[]
+  paths: PathRow[]
   selection: Selection | undefined
   onSelect: (selection: Selection | undefined) => void
   onPreview: (app: string) => void
@@ -190,6 +194,11 @@ function BoxDetail({
             <span className="font-mono text-xs">{run.runId}</span>
           </Fact>
         </Facts>
+        <BoxPathList
+          run={run}
+          revisions={view.revisions}
+          onPath={(id) => onSelect({ kind: "path", id })}
+        />
         <section>
           <h3 className="mb-2 text-sm font-medium">Recent decisions</h3>
           <DecisionList decisions={recent} now={view.now} onSelect={onSelect} />
@@ -450,6 +459,7 @@ function DecisionDetail({
 export function DetailSheet({
   view,
   boxes,
+  paths,
   selection,
   onSelect,
   onPreview,
@@ -458,6 +468,10 @@ export function DetailSheet({
   const box =
     selection?.kind === "box"
       ? boxes.find(({ run }) => run.runId === selection.runId)
+      : undefined
+  const path =
+    selection?.kind === "path"
+      ? paths.find((row) => row.path.id === selection.id)
       : undefined
   return (
     <Sheet
@@ -483,6 +497,22 @@ export function DetailSheet({
             onSelect={onSelect}
             onPreview={onPreview}
           />
+        )}
+        {selection?.kind === "path" && path && (
+          <PathDetail
+            row={path}
+            onBox={(runId) => onSelect({ kind: "box", runId })}
+            onRule={onRule}
+            onPreview={onPreview}
+          />
+        )}
+        {selection?.kind === "path" && !path && (
+          <SheetHeader>
+            <SheetTitle>No box has this path now</SheetTitle>
+            <SheetDescription>
+              The policy that each box loaded no longer names this site.
+            </SheetDescription>
+          </SheetHeader>
         )}
         {selection?.kind === "decision" && (
           <DecisionDetail

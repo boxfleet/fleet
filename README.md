@@ -27,11 +27,14 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 | --- | --- |
 | Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
 | Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
-| Fleet | See the status of each box |
-| Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts that the draft changes |
+| Attack paths | See how a hijacked agent could do harm, for each box. Each result is a prediction from the policy that the box loaded |
+| Fleet | See the status of each box and its number of open paths |
+| Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts and attack paths that the draft changes |
 
 - **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
   boxes, before you publish it.
+- **Close an attack path.** The Attack paths tab marks the boxes that use an app, so you can see who a block affects.
+  After you publish, each box closes its path only when it reports the new policy.
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
 - **Watch a rollout.** In 3D, each shield opens when you publish and closes only when its box reports the new policy.
 - **Simulate an attack.** Pick a box. Its agent reads a poisoned issue, then tries to read `.env` and to send data
@@ -95,6 +98,20 @@ only the file name, so the hub gives every revision a unique file name, and the 
 A box reports its policy only when it starts. The hub therefore saves the status of real boxes in
 `data/status.json` every second, and a hub restart does not lose it. A restart does clear the recent decisions
 and the call counts per destination. The hub forgets a box after 24 hours without a record.
+
+## What an attack path means
+
+| Result | Meaning |
+| --- | --- |
+| Open | The policy permits the attempt, or the box runs in log-only mode |
+| Stopped | A rule forbids the attempt, or no rule permits it |
+| Unknown | The hub does not know the policy of the box, a rule is not readable, or the site may not keep the data |
+
+Every result is **predicted**. The page evaluates the policy with its own code, not with Box, and no box tries the
+attempt. The list of paths is in `src/shared/attack-paths.ts`. It does not cover every attack.
+
+The hub cannot see what `box.toml`, the pod or the kernel allows, such as a direct file grant or a tool with
+`contain_egress = false`. The tab lists these paths apart, so a box without open paths is not proven safe.
 
 ## Limits
 

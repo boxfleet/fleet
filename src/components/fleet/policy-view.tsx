@@ -7,10 +7,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ageOf, type FleetBox } from "@/lib/fleet-model"
 import { publishPolicy, type FleetView } from "@/lib/fleet-store"
 import { cn } from "@/lib/utils"
+import { comparePaths, predict } from "@/shared/attack-paths"
 import { parsePolicy, type Rule } from "@/shared/dogwood"
 import { compare } from "@/shared/policy-reading"
 import { renderPolicy } from "@/shared/policy"
-import { CoverageMark } from "./marks"
+import { CoverageMark, PathMark, PredictedBadge } from "./marks"
 import { PolicyCode, PolicyEditor } from "./policy-code"
 import { PolicySummary, reachLabel } from "./policy-summary"
 
@@ -216,6 +217,10 @@ function DraftCheck({
   }
   const before = read(current.text)
   const changes = "rules" in before ? compare(before.rules, after.rules) : []
+  const paths =
+    "rules" in before
+      ? comparePaths(predict(before.rules), predict(after.rules))
+      : []
   return (
     <div role="status" className="space-y-2 text-sm">
       <p className="flex items-start gap-2">
@@ -246,6 +251,26 @@ function DraftCheck({
             </li>
           ))}
         </ul>
+      )}
+      {paths.length > 0 && (
+        <>
+          <p className="flex items-center gap-2">
+            It changes these attack paths: <PredictedBadge />
+          </p>
+          <ul className="flex max-h-24 flex-wrap gap-2 overflow-auto">
+            {paths.map(({ path, before, after }) => (
+              <li
+                key={path.id}
+                className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
+              >
+                <span className="font-medium">{path.title}</span>
+                <PathMark state={before} className="text-muted-foreground" />
+                <ArrowRight aria-hidden className="size-3" />
+                <PathMark state={after} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <p className="text-muted-foreground">
         Hosts that you blocked or allowed from the map stay in place. A box

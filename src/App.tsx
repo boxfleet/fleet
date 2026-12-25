@@ -11,6 +11,7 @@ import { DetailSheet, type Selection } from "@/components/fleet/detail-sheet"
 import { FilterBar } from "@/components/fleet/filter-bar"
 import { FleetTable } from "@/components/fleet/fleet-table"
 import { LiveMap } from "@/components/fleet/live-map"
+import { PathsView } from "@/components/fleet/paths-view"
 import { PolicyView } from "@/components/fleet/policy-view"
 import { SceneBoundary } from "@/components/fleet/scene-boundary"
 import { StoryBar, StoryCaption, StoryPanel } from "@/components/fleet/story"
@@ -25,6 +26,7 @@ import {
   type Filter,
   type Tab,
 } from "@/lib/filter"
+import { matrixOf } from "@/lib/box-paths"
 import { boxesOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
 import { useFleet } from "@/lib/fleet-store"
 import { flowsOf } from "@/lib/flows"
@@ -46,12 +48,24 @@ export default function App() {
 
   const boxes = useMemo(() => boxesOf(view), [view])
   const flows = useMemo(() => flowsOf(view, boxes), [view, boxes])
-  const live = boxes.filter((box) => box.coverage !== "ended")
+  const live = useMemo(
+    () => boxes.filter((box) => box.coverage !== "ended"),
+    [boxes]
+  )
+  const paths = useMemo(
+    () => matrixOf(live, view.revisions, flows),
+    [live, view.revisions, flows]
+  )
   const simulated = live.filter((box) => box.simulated).length
   const recentlyBlocked = [...view.denials.values()].filter(
     ({ trend }) => totalAt(trend, view.now) > 0
   ).length
 
+  const previewBlock = (app: string) => {
+    setSelection(undefined)
+    setPreview(app)
+    go({ tab: "live", scene: false })
+  }
   const setFilter = (next: Filter) => go({ filter: next })
   const openBox = (runId: string) => setSelection({ kind: "box", runId })
   const openApp = (id: string) => setSelection({ kind: "destination", id })
@@ -153,6 +167,7 @@ export default function App() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="paths">Attack paths</TabsTrigger>
           <TabsTrigger value="fleet">Fleet</TabsTrigger>
           <TabsTrigger value="policy">Policy</TabsTrigger>
         </TabsList>
@@ -188,6 +203,7 @@ export default function App() {
                 key={preview}
                 app={preview}
                 flows={flows}
+                desired={desiredOf(view)}
                 onClose={() => setPreview(undefined)}
               />
             ) : (
@@ -274,6 +290,17 @@ export default function App() {
               onRule={showRule}
             />
           </TabsContent>
+          <TabsContent value="paths" className="flex min-h-0 flex-1 flex-col">
+            <PathsView
+              rows={paths}
+              boxes={live}
+              filter={chosenFilter}
+              onFilter={setFilter}
+              onPath={(id) => setSelection({ kind: "path", id })}
+              onBox={openBox}
+              onPreview={previewBlock}
+            />
+          </TabsContent>
           <TabsContent value="fleet" className="flex min-h-0 flex-1 flex-col">
             <FleetTable view={view} boxes={boxes} onBox={openBox} />
           </TabsContent>
@@ -290,14 +317,11 @@ export default function App() {
       <DetailSheet
         view={view}
         boxes={boxes}
+        paths={paths}
         selection={selection}
         onSelect={setSelection}
         onRule={showRule}
-        onPreview={(app) => {
-          setSelection(undefined)
-          setPreview(app)
-          go({ tab: "live", scene: false })
-        }}
+        onPreview={previewBlock}
       />
     </Tabs>
   )
