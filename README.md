@@ -4,6 +4,10 @@ A live view of a fleet of [Strands Box](https://github.com/strands-agents/box) s
 calls, what its policy denies, and which boxes have loaded the current policy. It needs no operator. Boxes
 send their OpenTelemetry records straight to the hub.
 
+![Twelve boxes in 3D, each inside the shield of its policy, with calls that travel to the apps](docs/images/fleet-3d.webp)
+
+The screenshots show the simulated boxes that `npm run dev` starts.
+
 ## Run
 
 ```bash
@@ -21,6 +25,10 @@ Open http://localhost:5188. `npm run dev` starts three processes:
 
 Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 
+> [!WARNING]
+> The hub has no login. By default it listens on your own machine only. Do not set `HUB_HOST` to a public address:
+> a person who reaches the hub can see the traffic and change the policy.
+
 ## What you can do
 
 | Tab | Use it to |
@@ -30,6 +38,12 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 | Attack paths | See how a hijacked agent could do harm, for each box. Each result is a prediction from the policy that the box loaded |
 | Fleet | See the status of each box and its number of open paths |
 | Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts and attack paths that the draft changes |
+
+| | |
+| --- | --- |
+| **Live map.** Every call goes through the policy line in the middle.<br>![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp) | **Attack paths.** What a hijacked agent could do, for each box.<br>![A table of attack paths and boxes, with open and closed locks](docs/images/attack-paths.webp) |
+| **Preview a block.** Who loses access, before you publish.<br>![Two boxes that a block of Dropbox would stop](docs/images/block-preview.webp) | **Simulate an attack.** The shield stops an npm upload.<br>![The camera close to one box while its shield stops a call](docs/images/attack-story.webp) |
+| **Blocked.** What the policy denies, and why.<br>![Denied calls in three groups](docs/images/blocked.webp) | **Policy.** What agents can reach, in plain words.<br>![Apps that the policy permits, and the rollout for each box](docs/images/policy.webp) |
 
 - **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
   boxes, before you publish it.
@@ -141,3 +155,7 @@ version, run `npx tsx scripts/pin-box-format.ts <git ref>`.
   (CC0). The logos are trademarks of their owners.
 - `proto/opentelemetry`: [opentelemetry-proto](https://github.com/open-telemetry/opentelemetry-proto) v1.7.0
   (Apache-2.0).
+
+## License
+
+[Apache-2.0](LICENSE). This project is not part of Strands Box and has no link to its maintainers.
