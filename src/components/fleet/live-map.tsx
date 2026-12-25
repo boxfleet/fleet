@@ -1,16 +1,18 @@
-import { Ban, Info } from "lucide-react"
+import { Ban, Info, Route, Unplug } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
 
 import { cn } from "@/lib/utils"
 import { destinationIdOf, LOCAL_ID, type FleetBox } from "@/lib/fleet-model"
-import { accepts, type Filter } from "@/lib/filter"
+import { accepts, acceptsBox, type Filter } from "@/lib/filter"
+import { openBlocksOf, outsideOf } from "@/lib/evidence"
 import type { FleetView } from "@/lib/fleet-store"
 import type { Flow } from "@/lib/flows"
 import {
@@ -27,7 +29,10 @@ import type { Decision, Revision } from "@/shared/types"
 import { AgentLogo, CoverageMark, LOCAL_SERVICE, ServiceLogo } from "./marks"
 
 const MAX_BOXES = 14
-const TILE_PX = 46
+const TILE_PX = 54
+/** The space above and below the tiles, and the line that counts the boxes that do not fit. */
+const MARGIN_PX = 48
+const OUTSIDE_ID = "outside"
 const CALLOUT_MS = 1_900
 const MAX_CALLOUTS = 4
 
@@ -54,6 +59,7 @@ interface Props {
   onBox: (runId: string) => void
   onDestination: (id: string) => void
   onDecision: (decision: Decision) => void
+  onOutside: () => void
 }
 
 const TILE_BUTTON =
@@ -105,6 +111,7 @@ export function LiveMap({
   onBox,
   onDestination,
   onDecision,
+  onOutside,
 }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -114,6 +121,8 @@ export function LiveMap({
   const [callouts, setCallouts] = useState<Callout[]>([])
   const still = useReducedMotion() ?? false
 
+  const openBlocks = useMemo(() => openBlocksOf(view, boxes), [view, boxes])
+  const outside = useMemo(() => outsideOf(view, boxes), [view, boxes])
   const live = boxes.filter((box) => box.coverage !== "ended")
   const shown = boxesInView(live, filter, story, MAX_BOXES)
   const isFocused =
@@ -128,8 +137,20 @@ export function LiveMap({
     view,
     slots,
     onSlots,
-    story ? ATTACK_PLACES : [...filter.apps, ...wanted.map(({ app }) => app)]
+    story
+      ? ATTACK_PLACES
+      : [
+          ...filter.apps,
+          ...openBlocks.map(({ app }) => app),
+          ...wanted.map(({ app }) => app),
+        ]
   )
+  const isOpen = ({ id }: { id: string }) =>
+    openBlocks.some(({ app }) => app === id)
+  const urgent = story ? [] : destinations.filter(isOpen)
+  const others = story
+    ? destinations
+    : destinations.filter((destination) => !isOpen(destination))
   const brightBoxes = new Set(matching.map(({ box }) => box.run.runId))
   const brightApps = new Set(matching.map(({ app }) => app))
   const isFaint = isFocused || filter.deniedOnly || !!preview
@@ -146,7 +167,10 @@ export function LiveMap({
   const tileKey = [
     ...shown.map((b) => b.run.runId),
     "|",
-    ...destinations.map((d) => d.id),
+    outside && OUTSIDE_ID,
+    ...urgent.map((d) => d.id),
+    "|",
+    ...others.map((d) => d.id),
   ].join()
 
   const measure = useCallback(() => {
@@ -223,18 +247,43 @@ export function LiveMap({
 
   useEffect(() => {
     renderer.current?.setTrails(
-      trailsOf(story).flatMap(({ boxName, place, result }) => {
-        const box = newestOf(boxes, boxName)
-        return box
-          ? {
+      story
+        ? trailsOf(story).flatMap(({ boxName, place, result }) => {
+            const box = newestOf(boxes, boxName)
+            return box
+              ? {
+                  from: box.run.runId,
+                  to: place,
+                  isStopped: result === "stopped",
+                }
+              : []
+          })
+        : openBlocks
+            .filter(({ box, app }) =>
+              accepts(filter, { ...box, app, denied: false })
+            )
+            .map(({ box, app }) => ({
               from: box.run.runId,
-              to: place,
-              isStopped: result === "stopped",
-            }
-          : []
-      })
+              to: app,
+              isStopped: false,
+            }))
     )
-  }, [story, boxes])
+  }, [story, boxes, openBlocks, filter])
+
+  useEffect(() => {
+    const isShown = !story && !preview && !filter.deniedOnly
+    renderer.current?.setDetours(
+      isShown && filter.apps.length === 0
+        ? (outside?.runIds ?? [])
+            .filter((runId) =>
+              boxes.some(
+                (box) => box.run.runId === runId && acceptsBox(filter, box)
+              )
+            )
+            .map((runId) => ({ from: runId, to: OUTSIDE_ID }))
+        : []
+    )
+  }, [story, preview, filter, outside, boxes])
 
   const latest = useRef({ filter, preview, boxes })
   useEffect(() => {
@@ -307,7 +356,7 @@ export function LiveMap({
     <div
       ref={stage}
       className="relative flex-1 shrink-0"
-      style={{ minHeight: Math.max(560, shown.length * TILE_PX + 24) }}
+      style={{ minHeight: Math.max(560, shown.length * TILE_PX + MARGIN_PX) }}
     >
       <canvas
         ref={canvas}
@@ -401,11 +450,39 @@ export function LiveMap({
         </div>
 
         <ul
-          className="grid items-center gap-1"
-          style={{ gridTemplateRows: `repeat(${MAX_DESTINATIONS + 1}, 1fr)` }}
+          className="grid grid-cols-[minmax(0,1fr)] items-center gap-1"
+          style={{
+            gridTemplateRows: `repeat(${MAX_DESTINATIONS + (outside ? 2 : 1)}, 1fr)`,
+          }}
           aria-label="Destinations"
         >
+          {outside && (
+            <li
+              data-tile="destination"
+              data-id={OUTSIDE_ID}
+              className={cn(tile(isFaint || !!story, false), "border-stop/60")}
+            >
+              <button
+                type="button"
+                onClick={onOutside}
+                className={cn(TILE_BUTTON, "pl-3")}
+              >
+                <span className="grid size-7 shrink-0 place-items-center">
+                  <Route aria-hidden className="size-5 text-stop" />
+                </span>
+                <span className="min-w-0 flex-1 max-sm:sr-only">
+                  <span className="block truncate text-sm font-medium">
+                    {outside.title}
+                  </span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    Outside Box, {outside.connections.toLocaleString()}×
+                  </span>
+                </span>
+              </button>
+            </li>
+          )}
           {[
+            ...urgent,
             {
               id: LOCAL_ID,
               service: LOCAL_SERVICE,
@@ -413,55 +490,69 @@ export function LiveMap({
               denies: 0,
               blocked: false,
             },
-            ...destinations,
-          ].map(({ id, service, requests, denies, blocked }) => (
-            <li
-              key={id}
-              data-tile="destination"
-              data-id={id}
-              className={cn(
-                tile(isAppFaint(id), filter.apps.includes(id)),
-                (blocked || id === preview) && "border-stop/60"
-              )}
-            >
-              <button
-                type="button"
-                aria-pressed={filter.apps.includes(id)}
-                onClick={() => onFocusApp(id)}
-                className={cn(TILE_BUTTON, "pl-3")}
+            ...others,
+          ].map(({ id, service, requests, denies, blocked }) => {
+            const stillOpen = openBlocks
+              .filter(({ app }) => app === id)
+              .reduce((sum, { connections }) => sum + connections, 0)
+            return (
+              <li
+                key={id}
+                data-tile="destination"
+                data-id={id}
+                className={cn(
+                  tile(isAppFaint(id), filter.apps.includes(id)),
+                  (blocked || id === preview) && "border-stop/60",
+                  stillOpen > 0 && "border-wait/70"
+                )}
               >
-                <span className="grid size-7 shrink-0 place-items-center">
-                  <ServiceLogo
-                    service={service}
-                    className={cn("size-6", blocked && "opacity-40 grayscale")}
+                <button
+                  type="button"
+                  aria-pressed={filter.apps.includes(id)}
+                  onClick={() => onFocusApp(id)}
+                  className={cn(TILE_BUTTON, "pl-3")}
+                >
+                  <span className="grid size-7 shrink-0 place-items-center">
+                    <ServiceLogo
+                      service={service}
+                      className={cn(
+                        "size-6",
+                        blocked && "opacity-40 grayscale"
+                      )}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 max-sm:sr-only">
+                    <span className="block truncate text-sm font-medium">
+                      {service.name}
+                    </span>
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                      {stillOpen > 0 ? (
+                        <>
+                          <Unplug aria-hidden className="size-3.5 text-wait" />{" "}
+                          Still open, {stillOpen.toLocaleString()}×
+                        </>
+                      ) : blocked ? (
+                        <>
+                          <Ban aria-hidden className="size-3.5 text-stop" />{" "}
+                          Blocked
+                        </>
+                      ) : id === LOCAL_ID ? (
+                        "Inside the box"
+                      ) : (
+                        callsText(requests, denies)
+                      )}
+                    </span>
+                  </span>
+                </button>
+                {id !== LOCAL_ID && (
+                  <Details
+                    label={`Details of ${service.name}`}
+                    onClick={() => onDestination(id)}
                   />
-                </span>
-                <span className="min-w-0 flex-1 max-sm:sr-only">
-                  <span className="block truncate text-sm font-medium">
-                    {service.name}
-                  </span>
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                    {blocked ? (
-                      <>
-                        <Ban aria-hidden className="size-3.5 text-stop" />{" "}
-                        Blocked
-                      </>
-                    ) : id === LOCAL_ID ? (
-                      "Inside the box"
-                    ) : (
-                      callsText(requests, denies)
-                    )}
-                  </span>
-                </span>
-              </button>
-              {id !== LOCAL_ID && (
-                <Details
-                  label={`Details of ${service.name}`}
-                  onClick={() => onDestination(id)}
-                />
-              )}
-            </li>
-          ))}
+                )}
+              </li>
+            )
+          })}
           {hidden > 0 && (
             <li className="px-3 text-xs text-muted-foreground max-sm:sr-only">
               {hidden} more, not shown

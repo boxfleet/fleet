@@ -26,12 +26,17 @@ import {
   unblockHosts,
   type FleetView,
 } from "@/lib/fleet-store"
+import { effectOf, findingsOfRun } from "@/lib/evidence"
 import { evidenceOf } from "@/shared/coverage"
 import { parsePolicy, type Rule } from "@/shared/dogwood"
+import { bytesText, proofOf, targetOf } from "@/shared/observed"
 import { reachOf, sentenceOf } from "@/shared/policy-reading"
 import { isBlockableHost } from "@/shared/policy"
 import { AGENTS, serviceOf } from "@/shared/services"
+import { cn } from "@/lib/utils"
 import type { Decision } from "@/shared/types"
+import { BlockReach } from "./block-reach"
+import { KINDS } from "./finding-kinds"
 import {
   AgentLogo,
   CoverageMark,
@@ -137,6 +142,7 @@ function BoxDetail({
   const { run } = box
   const desired = desiredOf(view)
   const evidence = desired && evidenceOf(run, desired)
+  const findings = findingsOfRun(view, run)
   const recent = view.decisions
     .filter((d) => d.runId === run.runId && destinationIdOf(d))
     .slice(-12)
@@ -182,11 +188,13 @@ function BoxDetail({
               {run.permits} permitted, {run.denies} denied
             </span>
           </Fact>
-          <Fact name="Network sensor">
-            {run.network
-              ? `Sees pod ${run.network.namespace}/${run.network.pod}`
-              : "Has not matched this box, so only Box reports on it"}
-          </Fact>
+          {view.sensors.size > 0 && (
+            <Fact name="Network sensor">
+              {run.network
+                ? `Sees pod ${run.network.namespace}/${run.network.pod}`
+                : "Has not matched this box, so only Box reports on it"}
+            </Fact>
+          )}
           <Fact name="Last record">{ageOf(run.lastSeenAt, view.now)}</Fact>
           <Fact name="Box ID">
             <span className="font-mono text-xs">{run.boxName}</span>
@@ -195,6 +203,41 @@ function BoxDetail({
             <span className="font-mono text-xs">{run.runId}</span>
           </Fact>
         </Facts>
+        {findings.length > 0 && (
+          <section>
+            <h3 className="mb-2 text-sm font-medium">Seen by the sensor</h3>
+            <ul className="divide-y rounded-lg border">
+              {findings.map((finding) => {
+                const { title, icon: Icon, tone } = KINDS[finding.kind]
+                return (
+                  <li
+                    key={finding.id}
+                    className="flex items-start gap-3 px-3 py-2 text-sm"
+                  >
+                    <Icon
+                      aria-hidden
+                      className={cn("mt-0.5 size-4 shrink-0", tone)}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">
+                        {targetOf(finding)}
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {title}, {finding.binary}
+                      </span>
+                    </span>
+                    <span className="text-right text-xs tabular-nums">
+                      {finding.count}×
+                      <span className="block text-muted-foreground">
+                        {bytesText(finding.bytesSent)}
+                      </span>
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
         <section>
           <h3 className="mb-2 text-sm font-medium">Recent decisions</h3>
           <DecisionList decisions={recent} now={view.now} onSelect={onSelect} />
@@ -206,11 +249,13 @@ function BoxDetail({
 
 function DestinationDetail({
   view,
+  boxes,
   id,
   onSelect,
   onPreview,
 }: {
   view: FleetView
+  boxes: FleetBox[]
   id: string
   onSelect: Props["onSelect"]
   onPreview: Props["onPreview"]
@@ -218,7 +263,8 @@ function DestinationDetail({
   const [busy, setBusy] = useState(false)
   const destination = destinationsOf(view).find((d) => d.service.id === id)
   const service = destination?.service ?? serviceById(id)
-  const blocked = destination?.blocked ?? false
+  const effect = effectOf(view, boxes, service)
+  const blocked = destination?.blocked ?? !!effect
   const blockable = service.domains.every(isBlockableHost)
   const rules = useRules(view)
   const hosts = destination?.hosts ?? []
@@ -262,6 +308,13 @@ function DestinationDetail({
         <SheetDescription>{destination?.hosts.join(", ")}</SheetDescription>
       </SheetHeader>
       <div className="space-y-6 overflow-y-auto px-4 pb-6">
+        {effect && effect.boxes.length > 0 && (
+          <BlockReach
+            effect={effect}
+            now={view.now}
+            onBox={(runId) => onSelect({ kind: "box", runId })}
+          />
+        )}
         {!blocked && refused.length > 0 && (
           <Choice
             text="No rule permits this, so Box denies it. Allow it only if the agents need it for their work."
@@ -375,6 +428,10 @@ function DecisionDetail({
   const rule = useRules(view)?.find(({ id }) => id === decision.rule)
   const sentence = rule && sentenceOf(rule)
   const service = serviceById(destinationIdOf(decision) ?? decision.host ?? "")
+  const denial = [...view.denials.values()].find(
+    ({ latest }) => latest.id === decision.id
+  )
+  const proof = denial?.proof && proofOf(denial.proof)
   return (
     <>
       <SheetHeader>
@@ -411,6 +468,15 @@ function DecisionDetail({
           <Fact name="Resource">
             <span className="font-mono text-xs">{decision.resource}</span>
           </Fact>
+          {proof && (
+            <Fact name="Network sensor">
+              {proof.text}
+              <span className="block text-xs text-muted-foreground">
+                {proof.note && `${proof.note}. `}This covers each repeat of the
+                action.
+              </span>
+            </Fact>
+          )}
           {decision.commandArgs && decision.commandArgs.length > 0 && (
             <Fact name="Command">
               <span className="font-mono text-xs">
@@ -484,6 +550,7 @@ export function DetailSheet({
         {selection?.kind === "destination" && (
           <DestinationDetail
             view={view}
+            boxes={boxes}
             id={selection.id}
             onSelect={onSelect}
             onPreview={onPreview}

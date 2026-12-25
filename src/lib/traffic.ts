@@ -32,6 +32,12 @@ export interface MapTrail {
   isStopped: boolean
 }
 
+/** A tool that does not go through Box, so its line goes around the gate. */
+export interface Detour {
+  from: string
+  to: string
+}
+
 interface Flight {
   decision: Decision
   to: string
@@ -51,6 +57,8 @@ const TRAIL = 0.16
 const MAX_FLIGHTS = 220
 const HIT_RADIUS = 20
 const FAINT = 0.1
+/** Above the gate and its label. */
+const DETOUR_Y = 6
 const LANE_ALPHA: Record<Lane["look"], number> = {
   normal: 0.22,
   focus: 0.6,
@@ -82,6 +90,7 @@ export class TrafficRenderer {
   private flights: Flight[] = []
   private lanes: Lane[] = []
   private trails: MapTrail[] = []
+  private detours: Detour[] = []
   private layout: Layout | undefined
   private frame = 0
   private readonly context: CanvasRenderingContext2D
@@ -124,6 +133,10 @@ export class TrafficRenderer {
 
   setTrails(trails: MapTrail[]) {
     this.trails = trails
+  }
+
+  setDetours(detours: Detour[]) {
+    this.detours = detours
   }
 
   launch(
@@ -196,6 +209,7 @@ export class TrafficRenderer {
     context.clearRect(0, 0, layout.width, layout.height)
     this.drawLanes()
     this.drawTrails()
+    this.drawDetours()
     this.flights = this.flights.filter((flight) => {
       const life = flight.fate === "stop" ? LEG_MS + BURST_MS : LEG_MS * 2 + 250
       return now - flight.startAt < life
@@ -251,6 +265,25 @@ export class TrafficRenderer {
       context.globalAlpha = 1
       context.lineWidth = 2.5
       this.drawCross(ends.gate)
+    }
+  }
+
+  private drawDetours() {
+    const { context, layout } = this
+    if (!layout) return
+    for (const { from, to } of this.detours) {
+      const ends = this.ends(from, to)
+      if (!ends) continue
+      const above = { x: layout.gateX, y: DETOUR_Y }
+      context.strokeStyle = COLORS.stop
+      context.lineWidth = 2
+      context.globalAlpha = 0.9
+      context.setLineDash([6, 5])
+      context.beginPath()
+      curve(context, ends.start, above)
+      curve(context, above, ends.end)
+      context.stroke()
+      context.setLineDash([])
     }
   }
 

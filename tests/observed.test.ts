@@ -1,20 +1,29 @@
 import { expect, test } from "vitest"
 
-import { isWatching, proofText, targetOf } from "../src/shared/observed.ts"
+import { isWatching, proofOf, targetOf } from "../src/shared/observed.ts"
 import type { Finding, Proof, Sensor } from "../src/shared/types.ts"
 
 test("a proof never hides data that left or a call that nobody checked", () => {
-  const cases: [Proof, string][] = [
-    [{ held: 4, sent: 0, unclear: 0 }, "Sensor saw no data leave 4×"],
-    [{ held: 4, sent: 1, unclear: 2 }, "Sensor saw data leave 1×"],
+  const cases: [Proof, ReturnType<typeof proofOf>][] = [
+    [
+      { held: 4, sent: 0, unclear: 0 },
+      { result: "held", text: "No data left 4×" },
+    ],
+    [
+      { held: 4, sent: 1, unclear: 2 },
+      { result: "sent", text: "Data left 1×" },
+    ],
     [
       { held: 4, sent: 0, unclear: 2 },
-      "Sensor saw no data leave 4×, 2× unclear",
+      { result: "held", text: "No data left 4×", note: "2× not clear" },
     ],
-    [{ held: 0, sent: 0, unclear: 3 }, "Sensor could not check this"],
+    [
+      { held: 0, sent: 0, unclear: 3 },
+      { result: "unclear", text: "Not clear" },
+    ],
   ]
-  expect(cases.map(([proof]) => proofText(proof))).toEqual(
-    cases.map(([, text]) => text)
+  expect(cases.map(([proof]) => proofOf(proof))).toEqual(
+    cases.map(([, reading]) => reading)
   )
 })
 

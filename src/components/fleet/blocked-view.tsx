@@ -1,4 +1,12 @@
-import { Ban, Eye, ShieldQuestion, type LucideIcon } from "lucide-react"
+import {
+  Ban,
+  CircleHelp,
+  Eye,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldQuestion,
+  type LucideIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { accepts, NO_FILTER, type Filter } from "@/lib/filter"
@@ -10,12 +18,12 @@ import {
   summaryOf,
   type FleetBox,
 } from "@/lib/fleet-model"
-import { proofText } from "@/shared/observed"
+import { proofOf } from "@/shared/observed"
 import type { FleetView } from "@/lib/fleet-store"
 import { cn } from "@/lib/utils"
 import { DEFAULT_DENY } from "@/shared/dogwood"
 import { TREND_MINUTES } from "@/shared/trend"
-import type { Decision, Denial } from "@/shared/types"
+import type { Decision, Denial, Proof } from "@/shared/types"
 import { FilterBar } from "./filter-bar"
 import { AgentLogo, DecisionLogo, serviceById } from "./marks"
 import { Sparkline } from "./sparkline"
@@ -48,6 +56,40 @@ const KINDS: Record<
   },
 }
 
+const PROOF = {
+  held: { icon: ShieldCheck, tone: "text-good" },
+  sent: { icon: ShieldAlert, tone: "text-stop" },
+  unclear: { icon: CircleHelp, tone: "text-muted-foreground" },
+}
+
+const NOT_CHECKED = { result: "unclear", text: "Not checked" } as const
+
+/** What a network sensor saw of a denied call. Files and commands send nothing, so it says nothing. */
+function ProofMark({
+  latest,
+  proof,
+  className,
+}: {
+  latest: Decision
+  proof: Proof | undefined
+  className?: string
+}) {
+  if (!latest.host || !latest.enforced) return <span className={className} />
+  const { result, text, note } = proof
+    ? proofOf(proof)
+    : { ...NOT_CHECKED, note: undefined }
+  const { icon: Icon, tone } = PROOF[result]
+  return (
+    <span className={cn("flex items-start gap-1.5 text-xs", className)}>
+      <Icon aria-hidden className={cn("size-4 shrink-0", tone)} />
+      <span className={result === "sent" ? "text-stop" : undefined}>
+        {text}
+        {note && <span className="block text-muted-foreground">{note}</span>}
+      </span>
+    </span>
+  )
+}
+
 const kindOf = ({ enforced, rule }: Decision): Kind =>
   !enforced ? "through" : rule === DEFAULT_DENY ? "no_rule" : "rule"
 
@@ -69,6 +111,7 @@ export function BlockedView({
   onRule: (rule: string) => void
 }) {
   const all = [...view.denials.values()]
+  const hasSensors = view.sensors.size > 0
   const profileOf = ({ latest }: Denial) => {
     const profile = view.profiles.get(latest.boxName)
     return {
@@ -130,7 +173,11 @@ export function BlockedView({
                   return (
                     <li
                       key={id}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 px-4 py-2.5 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_75px_64px_72px_104px]"
+                      className={cn(
+                        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 px-4 py-2.5 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_75px_64px_72px_104px]",
+                        hasSensors &&
+                          "lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_132px_75px_64px_72px_104px]"
+                      )}
                     >
                       <button
                         type="button"
@@ -146,6 +193,13 @@ export function BlockedView({
                           <span className="block text-xs font-normal text-muted-foreground md:hidden">
                             {name}
                           </span>
+                          {hasSensors && (
+                            <ProofMark
+                              latest={latest}
+                              proof={proof}
+                              className="font-normal lg:hidden"
+                            />
+                          )}
                         </span>
                       </button>
                       <span className="flex min-w-0 items-center gap-2 text-sm max-md:hidden">
@@ -156,17 +210,14 @@ export function BlockedView({
                         {latest.rule === DEFAULT_DENY
                           ? actionText(latest.action)
                           : (latest.description ?? latest.rule)}
-                        {proof && (
-                          <span
-                            className={cn(
-                              "block truncate text-xs",
-                              proof.sent > 0 && "text-stop"
-                            )}
-                          >
-                            {proofText(proof)}
-                          </span>
-                        )}
                       </span>
+                      {hasSensors && (
+                        <ProofMark
+                          latest={latest}
+                          proof={proof}
+                          className="max-lg:hidden"
+                        />
+                      )}
                       <Sparkline
                         trend={trend}
                         now={view.now}
@@ -209,6 +260,8 @@ export function BlockedView({
           <p className="text-xs text-muted-foreground">
             Bars show the last {TREND_MINUTES} minutes. Counts start when the
             hub starts.
+            {hasSensors &&
+              " “No data left” means that a network sensor watched the box and saw it send nothing for this call."}
           </p>
         )}
       </div>

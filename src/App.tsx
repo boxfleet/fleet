@@ -26,6 +26,7 @@ import {
   type Filter,
   type Tab,
 } from "@/lib/filter"
+import { isCurrent } from "@/lib/evidence"
 import { boxesOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
 import { useFleet } from "@/lib/fleet-store"
 import { flowsOf } from "@/lib/flows"
@@ -51,6 +52,10 @@ export default function App() {
   const simulated = live.filter((box) => box.simulated).length
   const recentlyBlocked = [...view.denials.values()].filter(
     ({ trend }) => totalAt(trend, view.now) > 0
+  ).length
+
+  const currentFindings = [...view.findings.values()].filter((finding) =>
+    isCurrent(finding, view, boxes)
   ).length
 
   const setFilter = (next: Filter) => go({ filter: next })
@@ -156,9 +161,9 @@ export default function App() {
           </TabsTrigger>
           <TabsTrigger value="observed">
             Observed
-            {view.findings.size > 0 && (
+            {currentFindings > 0 && (
               <span className="rounded bg-stop/15 px-1.5 text-xs text-stop tabular-nums">
-                {view.findings.size}
+                {currentFindings}
               </span>
             )}
           </TabsTrigger>
@@ -242,6 +247,7 @@ export default function App() {
                 onDecision={(decision) =>
                   setSelection({ kind: "decision", decision })
                 }
+                onOutside={() => go({ tab: "observed" })}
               />
             )}
             <div

@@ -9,12 +9,20 @@ export const isSilent = ({ lastSeenAt }: Sensor, now: number) =>
 export const isWatching = (sensor: Sensor, now: number) =>
   sensor.healthy && !isSilent(sensor, now)
 
-export function proofText({ held, sent, unclear }: Proof): string {
-  if (sent > 0) return `Sensor saw data leave ${sent}×`
-  if (held === 0) return "Sensor could not check this"
-  return unclear === 0
-    ? `Sensor saw no data leave ${held}×`
-    : `Sensor saw no data leave ${held}×, ${unclear}× unclear`
+export interface ProofReading {
+  result: "held" | "sent" | "unclear"
+  text: string
+  note?: string
+}
+
+export function proofOf({ held, sent, unclear }: Proof): ProofReading {
+  if (sent > 0) return { result: "sent", text: `Data left ${sent}×` }
+  if (held === 0) return { result: "unclear", text: "Not clear" }
+  return {
+    result: "held",
+    text: `No data left ${held}×`,
+    ...(unclear > 0 && { note: `${unclear}× not clear` }),
+  }
 }
 
 export const targetOf = ({ host, address, port }: Finding) =>

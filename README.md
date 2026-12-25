@@ -34,6 +34,10 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 - **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
   boxes, before you publish it.
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
+- **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they
+  also show which boxes still send data, and those boxes get an amber line on the map.
+- **See what goes around Box.** A dashed red line on the map shows a tool that connects without Box.
+- **Check a denial.** The Blocked tab shows whether a sensor saw data leave.
 - **Watch a rollout.** In 3D, each shield opens when you publish and closes only when its box reports the new policy.
 - **Simulate an attack.** Pick a box. Its agent reads a poisoned issue, then tries to read `.env` and to send data
   out. The same attack then plays on a box in the other mode (enforced or log-only), and the two results stand side
@@ -41,6 +45,10 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 
 Each step of the attack waits for the record that the box sends, so a policy with a gap shows the gap. A step
 without a record stays empty. Simulated boxes send no request.
+
+Box Sensor is optional and is a separate project. It has no switch here: what it sees appears when the first sensor
+reports to the Go hub. Until then, the Observed tab says that no sensor reports. Simulated boxes have no sensor, and
+the 3D view does not show what a sensor saw.
 
 ## Run a real box
 
