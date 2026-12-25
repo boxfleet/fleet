@@ -58,7 +58,7 @@ import {
 } from "./layout"
 import { Packets } from "./packets"
 import { Shield, type ShieldHandle } from "./shield"
-import { attackShot, closeUp, wideShot, type Shot } from "./shots"
+import { overShoulderShot, closeUp, wideShot, type Shot } from "./shots"
 import { agentTexture, serviceTexture } from "./tile-texture"
 import { Trail } from "./trails"
 
@@ -69,9 +69,8 @@ interface Props {
   desired: Revision | undefined
   filter: Filter
   story: Story | undefined
-  /** The viewer took the camera, so the story must not move it. */
-  isFree: boolean
-  onFree: () => void
+  isCameraFree: boolean
+  onCameraFree: () => void
   slots: string[]
   onSlots: (slots: string[]) => void
   onFocusBox: (name: string) => void
@@ -87,8 +86,8 @@ export default function FleetScene({
   desired,
   filter,
   story,
-  isFree,
-  onFree,
+  isCameraFree,
+  onCameraFree,
   slots,
   onSlots,
   onFocusBox,
@@ -285,9 +284,9 @@ export default function FleetScene({
           cast={cast
             .map((runId) => boxPlaces.get(runId))
             .filter((place) => !!place)}
-          isFree={!!story && isFree}
+          isCameraFree={!!story && isCameraFree}
           still={still}
-          onFree={onFree}
+          onCameraFree={onCameraFree}
         />
         <LabelProjector anchors={anchors} />
         <Bloom />
@@ -414,7 +413,6 @@ function BoxNode({
   place: Vector3
   shields: RefObject<Map<string, ShieldHandle>>
   faint: boolean
-  /** Makes room, so that it does not hide the path of the attack. */
   isAside: boolean
   onProof: (to: Vector3) => void
   onFocus: () => void
@@ -691,9 +689,9 @@ function Camera({
   result,
   phase,
   cast,
-  isFree,
+  isCameraFree,
   still,
-  onFree,
+  onCameraFree,
 }: {
   focus: Vector3 | undefined
   attacked: Vector3 | undefined
@@ -701,15 +699,15 @@ function Camera({
   result: StepResult | undefined
   phase: Story["phase"] | undefined
   cast: Vector3[]
-  isFree: boolean
+  isCameraFree: boolean
   still: boolean
-  onFree: () => void
+  onCameraFree: () => void
 }) {
   const [first, second] = cast
   const shot = useMemo(() => {
     if (!attacked) return focus ? boxShot(focus) : HOME
     if (phase === "approach") return closeUp(attacked)
-    if (phase === "attack") return attackShot(attacked, app, result)
+    if (phase === "attack") return overShoulderShot(attacked, app, result)
     return wideShot([first, second].filter((place) => !!place))
   }, [attacked, phase, app, result, focus, first, second])
 
@@ -724,13 +722,13 @@ function Camera({
   }))
 
   useEffect(() => {
-    if (isFree) return
+    if (isCameraFree) return
     goal.target.copy(shot.target)
     goal.position.copy(shot.position)
     isFlying.current = true
     isHeld.current = false
     swayFrom.current = undefined
-  }, [shot, isFree, goal])
+  }, [shot, isCameraFree, goal])
 
   useFrame(({ clock }, delta) => {
     const orbit = controls.current
@@ -764,7 +762,7 @@ function Camera({
       onStart={() => {
         isFlying.current = false
         isHeld.current = true
-        onFree()
+        onCameraFree()
       }}
     />
   )

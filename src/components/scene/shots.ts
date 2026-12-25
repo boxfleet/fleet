@@ -10,7 +10,6 @@ export interface Shot {
 
 const UP = new Vector3(0, 1, 0)
 
-/** How far each view stands behind the box, beside it and above it, and how far ahead it looks. */
 const VIEWS = {
   attempt: { back: 5.6, side: 1.7, up: 2.4, ahead: 2.4, lift: 0.1 },
   stopped: { back: 3.8, side: 3.2, up: 1.9, ahead: 0.8, lift: -0.6 },
@@ -21,8 +20,7 @@ export const closeUp = (box: Vector3): Shot => ({
   position: box.clone().add(new Vector3(1.3, 1.6, 5.2)),
 })
 
-/** Looks over the shoulder of the box, at the place that the agent tries to reach. */
-export function attackShot(
+export function overShoulderShot(
   box: Vector3,
   app: Vector3 | undefined,
   result: StepResult | undefined
@@ -59,7 +57,6 @@ export function attackShot(
   }
 }
 
-/** Both boxes and the places that their attempts reached. */
 export function wideShot(boxes: Vector3[]): Shot {
   const middle = boxes
     .reduce((sum, box) => sum.add(box), new Vector3())

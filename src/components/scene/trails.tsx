@@ -7,7 +7,7 @@ import type { StepResult } from "@/lib/story"
 import { alongArc, exitPoint } from "./layout"
 
 const STEPS = 40
-const DELAY_S = 0.35
+const PACKET_LEAD_S = 0.35
 const FADE_S = 1
 const LOOKS = {
   stopped: { color: new Color("#ff6f5b"), opacity: 1 },
@@ -15,7 +15,6 @@ const LOOKS = {
   through: { color: new Color("#fbb315").multiplyScalar(1.3), opacity: 1 },
 }
 
-/** Appears as the packet passes, and stays until the story ends. */
 function Stroke({
   points,
   look,
@@ -29,9 +28,12 @@ function Stroke({
   const age = useRef(0)
   const { color, opacity } = LOOKS[look]
   useFrame((_, delta) => {
-    if (!line.current || age.current > DELAY_S + FADE_S) return
+    if (!line.current || age.current > PACKET_LEAD_S + FADE_S) return
     age.current += delta
-    const share = Math.max(0, Math.min(1, (age.current - DELAY_S) / FADE_S))
+    const share = Math.max(
+      0,
+      Math.min(1, (age.current - PACKET_LEAD_S) / FADE_S)
+    )
     line.current.material.opacity = share * opacity
   })
   return (
@@ -52,7 +54,6 @@ function Stroke({
   )
 }
 
-/** The path of one attempt: up to the shield that stopped it, or all the way to the place it reached. */
 export function Trail({
   box,
   app,

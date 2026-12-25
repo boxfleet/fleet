@@ -41,7 +41,7 @@ export default function App() {
   const [slots, setSlots] = useState<string[]>([])
   const [preview, setPreview] = useState<string>()
   const [rule, setRule] = useState<string>()
-  const [isFree, setFree] = useState(false)
+  const [isCameraFree, setCameraFree] = useState(false)
   const { story, play, end } = useStory(toast.error)
 
   const boxes = useMemo(() => boxesOf(view), [view])
@@ -65,14 +65,14 @@ export default function App() {
   useEffect(() => {
     if (!isPlaying) return
     const release = (event: KeyboardEvent) =>
-      event.key === "Escape" && setFree(true)
+      event.key === "Escape" && setCameraFree(true)
     window.addEventListener("keydown", release)
     return () => window.removeEventListener("keydown", release)
   }, [isPlaying])
 
   function attack(box: FleetBox) {
     setPreview(undefined)
-    setFree(false)
+    setCameraFree(false)
     void play(castOf(boxes, box))
   }
 
@@ -218,8 +218,8 @@ export default function App() {
                 >
                   <FleetScene
                     {...map}
-                    isFree={isFree}
-                    onFree={() => setFree(true)}
+                    isCameraFree={isCameraFree}
+                    onCameraFree={() => setCameraFree(true)}
                     slots={slots}
                     onSlots={setSlots}
                   />
@@ -252,8 +252,8 @@ export default function App() {
                       key="caption"
                       story={story}
                       boxes={boxes}
-                      isFree={isFree}
-                      onFollow={() => setFree(false)}
+                      isCameraFree={isCameraFree}
+                      onFollow={() => setCameraFree(false)}
                     />
                   ) : (
                     <StoryPanel key="panel" story={story} boxes={boxes} />

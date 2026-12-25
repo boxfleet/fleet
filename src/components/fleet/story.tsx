@@ -29,7 +29,6 @@ import { AgentLogo, CoverageMark } from "./marks"
 const boxOf = (boxes: FleetBox[], { boxName }: Scene) =>
   newestOf(boxes, boxName)
 
-/** Takes the place of the filters while the attack plays. */
 export function StoryBar({
   story,
   onEnd,
@@ -119,16 +118,15 @@ function Mark({
   )
 }
 
-/** The text for one moment of the camera story. */
 export function StoryCaption({
   story,
   boxes,
-  isFree,
+  isCameraFree,
   onFollow,
 }: {
   story: Story
   boxes: FleetBox[]
-  isFree: boolean
+  isCameraFree: boolean
   onFollow: () => void
 }) {
   const scene = story.scenes[story.now]
@@ -215,7 +213,7 @@ export function StoryCaption({
           </p>
         )}
       </div>
-      {isFree && (
+      {isCameraFree && (
         <Button
           variant="secondary"
           size="sm"
@@ -259,7 +257,6 @@ function conclusionOf(scenes: Scene[]): string {
   return "The policy stopped each attempt."
 }
 
-/** The same steps with one column for each box, so that the two results stand side by side. */
 export function StoryPanel({
   story,
   boxes,

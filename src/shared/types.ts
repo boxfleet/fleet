@@ -101,7 +101,6 @@ export interface RuleHits {
   hits: number
 }
 
-/** Asks whoever plays the box to start the demo attack in it. */
 export interface AttackEvent {
   box: string
 }

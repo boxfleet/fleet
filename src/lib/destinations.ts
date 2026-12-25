@@ -7,7 +7,6 @@ import type { FleetView } from "./fleet-store"
 
 export const MAX_DESTINATIONS = 11
 
-/** A place that no box has called yet, which the story can still need. */
 const unseen = (id: string): Destination & { id: string } => ({
   id,
   service: serviceById(id),

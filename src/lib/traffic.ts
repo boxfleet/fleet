@@ -26,7 +26,6 @@ export interface Lane {
   look: "normal" | "focus" | "faint" | "ghost"
 }
 
-/** One attempt of the demo attack, which stays on the map until the story ends. */
 export interface MapTrail {
   from: string
   to: string
@@ -224,7 +223,6 @@ export class TrafficRenderer {
     }
   }
 
-  /** Where a stopped call wanted to go. */
   private drawPlanned({ gate, end }: { gate: Point; end: Point }) {
     const { context } = this
     context.lineWidth = 1

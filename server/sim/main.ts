@@ -52,6 +52,7 @@ class Box {
   private batch: Batch = { policy: [], control: [] }
   private flipped = false
   private isRunning = false
+  private attacks = 0
   private isAttacked = false
 
   constructor(spec: SimulatedBox) {
@@ -84,13 +85,15 @@ class Box {
     this.install(revision)
   }
 
-  /** Its other work waits, so that every record in this time is about the attack. */
+  /** A new attack takes the place of the one that still plays. */
   async attack() {
-    if (this.isAttacked || !this.isRunning || this.spec.quiet) return
+    if (!this.isRunning || this.spec.quiet) return
+    const attack = ++this.attacks
     this.isAttacked = true
     for (const { act } of ATTACK.steps) {
       this.act(act)
       await sleep(STEP_MS)
+      if (attack !== this.attacks) return
     }
     this.isAttacked = false
   }

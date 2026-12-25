@@ -16,7 +16,7 @@ call() {
 # The runner writes the steps of a demo attack to this file, after a first line that is new each time.
 played=
 play_attack() {
-  local run kind first second
+  local run latest kind first second
   [ -r "$INBOX/attack" ] || return
   exec 3<"$INBOX/attack"
   read -r run <&3
@@ -29,6 +29,8 @@ play_attack() {
         read) sh -c "cat $first" >/dev/null && echo "read $first" || echo "read $first stopped" ;;
       esac
       /bin/sleep "$STEP_SECONDS"
+      read -r latest <"$INBOX/attack"
+      [ "$latest" = "$run" ] || break
     done
   fi
   exec 3<&-

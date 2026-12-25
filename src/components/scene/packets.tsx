@@ -44,7 +44,6 @@ export function Packets({
   boxPlaces: Map<string, Vector3>
   appPlaces: Map<string, Vector3>
   shields: RefObject<Map<string, ShieldHandle>>
-  /** Runs when a denied call meets the shield, also when log-only mode lets it through. */
   onDeny: (decision: Decision) => void
   still: boolean
 }) {

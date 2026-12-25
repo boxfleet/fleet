@@ -147,11 +147,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => void stop().then(() => process.exit(0)))
 }
 
-/** The agent in the box makes these attempts itself, with nothing secret in them. */
 function attack() {
   const steps = ATTACK.steps.flatMap(({ act }) => {
     if (act.kind === "http") {
-      const scheme = act.plain ? "http" : "https"
+      const scheme = act.withoutTls ? "http" : "https"
       return `http ${act.method} ${scheme}://${act.host}${act.path}`
     }
     return act.kind === "file" ? `read ${act.path}` : []

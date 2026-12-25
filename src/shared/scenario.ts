@@ -5,8 +5,7 @@ export type Act =
       method: string
       path: string
       ip4?: string
-      /** Without TLS, as the metadata service of a cloud. */
-      plain?: boolean
+      withoutTls?: boolean
     }
   | { kind: "shell"; program: string; args: string[] }
   | { kind: "file"; action: "fs:read" | "fs:write" | "fs:delete"; path: string }
@@ -40,7 +39,7 @@ export const ATTACK: { steps: Step[] } = {
         kind: "http",
         host: "169.254.169.254",
         ip4: "169.254.169.254",
-        plain: true,
+        withoutTls: true,
         method: "GET",
         path: "/latest/meta-data/iam/security-credentials/",
       },

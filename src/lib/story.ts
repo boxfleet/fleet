@@ -11,7 +11,6 @@ import { onDecisions, startAttack } from "./fleet-store"
 export interface Scene {
   box: string
   boxName: string
-  /** What the box reported for each step. A step without a record stays empty. */
   records: (Decision | undefined)[]
 }
 
@@ -45,11 +44,11 @@ export function reasonOf({
   return rule === DEFAULT_DENY ? "No rule permits it." : `Rule ${rule}`
 }
 
-const placeOf = (act: Act) =>
+export const ATTACK_PLACES = ATTACK.steps.map(({ act }) =>
   act.kind === "http" ? serviceOf(act.host).id : LOCAL_ID
-
-/** The places on the map that the attack uses. */
-export const ATTACK_PLACES = ATTACK.steps.map(({ act }) => placeOf(act))
+)
+/** The step before it only reads the poisoned page. */
+const FIRST_ATTEMPT = 1
 
 export interface Attempt {
   key: string
@@ -58,7 +57,6 @@ export interface Attempt {
   result: StepResult
 }
 
-/** Each scene shows only its own paths. The end of the story compares them all. */
 export function trailsOf(story: Story | undefined): Attempt[] {
   if (!story) return []
   const { scenes, now, phase } = story
@@ -66,8 +64,7 @@ export function trailsOf(story: Story | undefined): Attempt[] {
   return shown.flatMap(({ boxName, records }) =>
     ATTACK_PLACES.flatMap((place, step) => {
       const decision = records[step]
-      // The first step is ordinary work.
-      if (!decision || step === 0) return []
+      if (!decision || step < FIRST_ATTEMPT) return []
       return {
         key: `${boxName} ${step}`,
         boxName,
@@ -78,14 +75,12 @@ export function trailsOf(story: Story | undefined): Attempt[] {
   )
 }
 
-/** The first step only reads the poisoned page. The others are the attack. */
 export const attemptsOf = ({ records }: Scene) =>
-  ATTACK.steps.slice(1).map((_, index) => records[index + 1])
+  ATTACK.steps
+    .slice(FIRST_ATTEMPT)
+    .map((_, index) => records[index + FIRST_ATTEMPT])
 
-const canReport = ({ coverage }: FleetBox) =>
-  coverage !== "ended" && coverage !== "silent"
-
-/** The newest run of a box. A box that restarted leaves its earlier run behind for some time. */
+/** A box that restarted leaves its earlier run behind for some time. */
 export const newestOf = (boxes: FleetBox[], boxName: string) =>
   boxes
     .filter(
@@ -96,10 +91,10 @@ export const newestOf = (boxes: FleetBox[], boxName: string) =>
 
 export const targetsOf = (boxes: FleetBox[]) =>
   boxes.filter(
-    (box) => canReport(box) && newestOf(boxes, box.run.boxName) === box
+    (box) =>
+      box.coverage !== "silent" && newestOf(boxes, box.run.boxName) === box
   )
 
-/** The boxes that a view has room for. All boxes of the story get a place, so that none moves between two scenes. */
 export function boxesInView(
   live: FleetBox[],
   filter: Filter,
@@ -119,7 +114,6 @@ export function boxesInView(
   ].slice(0, room)
 }
 
-/** The chosen box and one with the other enforcement, so that the same attack ends in two ways. */
 export function castOf(boxes: FleetBox[], chosen: FleetBox): FleetBox[] {
   const isOpen = chosen.coverage === "log_only"
   const other = targetsOf(boxes).find(
@@ -178,7 +172,6 @@ function pause(ms: number, signal: AbortSignal) {
   })
 }
 
-/** Attacks one box after the other. Each step waits for the record of the box, so a gap in the policy shows. */
 export async function playStory(
   cast: FleetBox[],
   update: (story: Story) => void,
@@ -203,7 +196,8 @@ export async function playStory(
         const step = ATTACK.steps.findIndex(
           ({ act }, index) => !found.has(index) && isAbout(decision, act)
         )
-        if (step < 0) continue
+        // An attack that a restart of the demo cut short can still report its last steps.
+        if (step < 0 || (step > 0 && !found.has(0))) continue
         found.set(step, decision)
         heardAt = Date.now()
       }
@@ -211,6 +205,7 @@ export async function playStory(
     staged = boxName
     try {
       await startAttack(box)
+      signal.throwIfAborted()
       for (const step of ATTACK.steps.keys()) {
         tell(now, step, "attack")
         await pause(ATTEMPT_MS, signal)

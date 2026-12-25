@@ -94,27 +94,55 @@ describe("the story", () => {
     await end
     stop()
     expect(seen).toEqual(sent)
-    expect(story()).toMatchObject({ phase: "verdict" })
-    expect(story().scenes[0].records.map((one) => resultOf(one!))).toEqual([
-      "through",
-      ...Array(5).fill("stopped"),
-    ])
+    expect(story()).toEqual({
+      scenes: [{ box: "real", boxName: "id-real", records: sent }],
+      now: 0,
+      step: 5,
+      phase: "verdict",
+    })
+    expect(sent.map(resultOf)).toEqual(["through", ...Array(5).fill("stopped")])
   })
 
   it("leaves a step empty when the box reports only a later one", async () => {
     const { story, end } = play([box("docs", "enforced")])
     await vi.advanceTimersByTimeAsync(2_700)
-    for (const step of [0, 2, 3, 4, 5]) report("docs", step)
+    const [first, ...others] = [0, 2, 3, 4, 5].map((step) =>
+      report("docs", step)
+    )
     await vi.advanceTimersByTimeAsync(25_000)
     await end
-    expect(story().scenes[0].records.map((one) => !!one)).toEqual([
-      true,
-      false,
-      true,
-      true,
-      true,
-      true,
+    expect(story().scenes).toEqual([
+      {
+        box: "docs",
+        boxName: "id-docs",
+        records: [first, undefined, ...others],
+      },
     ])
+  })
+
+  it("ignores the last steps of an attack that a restart cut short", async () => {
+    const { story, end } = play([box("docs", "enforced")])
+    await vi.advanceTimersByTimeAsync(2_700)
+    report("docs", 4)
+    const sent = ATTACK.steps.map((_, step) => report("docs", step))
+    await vi.advanceTimersByTimeAsync(25_000)
+    await end
+    expect(story().scenes).toEqual([
+      { box: "docs", boxName: "id-docs", records: sent },
+    ])
+  })
+
+  it("tells nothing more when it ends during the start request", async () => {
+    let answer = () => {}
+    hub.startAttack.mockImplementationOnce(
+      (box) => new Promise((resolve) => (answer = () => resolve({ box })))
+    )
+    const { control, story, end } = play([box("docs", "enforced")])
+    await vi.advanceTimersByTimeAsync(2_700)
+    control.abort()
+    answer()
+    await expect(end).rejects.toThrow()
+    expect(story().phase).toBe("approach")
   })
 
   it("goes on to the next box when the first one is silent", async () => {
