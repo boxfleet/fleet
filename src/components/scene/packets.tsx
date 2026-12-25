@@ -4,7 +4,7 @@ import { Color, Object3D, Vector3, type InstancedMesh } from "three"
 
 import { accepts, type Filter } from "@/lib/filter"
 import { destinationIdOf, LOCAL_ID, type FleetBox } from "@/lib/fleet-model"
-import { onDecisions } from "@/lib/fleet-store"
+import { onTraffic } from "@/lib/story"
 import type { Decision } from "@/shared/types"
 import { alongArc, exitPoint } from "./layout"
 import type { ShieldHandle } from "./shield"
@@ -36,7 +36,7 @@ export function Packets({
   boxPlaces,
   appPlaces,
   shields,
-  onStop,
+  onDeny,
   still,
 }: {
   boxes: FleetBox[]
@@ -44,7 +44,8 @@ export function Packets({
   boxPlaces: Map<string, Vector3>
   appPlaces: Map<string, Vector3>
   shields: RefObject<Map<string, ShieldHandle>>
-  onStop: (decision: Decision) => void
+  /** Runs when a denied call meets the shield, also when log-only mode lets it through. */
+  onDeny: (decision: Decision) => void
   still: boolean
 }) {
   const mesh = useRef<InstancedMesh>(null)
@@ -58,7 +59,7 @@ export function Packets({
 
   useEffect(
     () =>
-      onDecisions((decisions) => {
+      onTraffic((decisions) => {
         if (document.hidden) return
         const { boxes, filter, boxPlaces, appPlaces } = latest.current
         for (const decision of decisions) {
@@ -73,7 +74,7 @@ export function Packets({
             app === LOCAL_ID
               ? new Vector3(from.x, from.y + 4, from.z)
               : appPlaces.get(app)
-          if (!to || (app === LOCAL_ID && !stopped)) continue
+          if (!to || (app === LOCAL_ID && !denied)) continue
           packets.current.push({
             from,
             to,
@@ -104,15 +105,15 @@ export function Packets({
     packets.current = packets.current.filter((packet) => {
       const age = now - packet.startAt
       if (age < 0) return true
-      if (packet.fate === "stop" && age >= INSIDE_MS) {
-        if (!packet.hasHit) {
-          packet.hasHit = true
+      if (packet.fate !== "pass" && age >= INSIDE_MS && !packet.hasHit) {
+        packet.hasHit = true
+        onDeny(packet.decision)
+        if (packet.fate === "stop") {
           aim.subVectors(packet.gate, packet.from).normalize()
           shields.current.get(packet.decision.runId)?.hit(aim)
-          onStop(packet.decision)
         }
-        return false
       }
+      if (packet.fate === "stop" && age >= INSIDE_MS) return false
       if (age > INSIDE_MS + TRAVEL_MS) return false
       if (still) return true
       const isInside = age < INSIDE_MS

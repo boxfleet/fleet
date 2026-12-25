@@ -81,6 +81,7 @@ export const Card = ({
 export function NodeLabel({
   place,
   faint,
+  isHidden,
   isSelected,
   name,
   onFocus,
@@ -89,6 +90,7 @@ export function NodeLabel({
 }: {
   place: Vector3
   faint: boolean
+  isHidden?: boolean
   isSelected: boolean
   name: string
   onFocus: () => void
@@ -100,6 +102,7 @@ export function NodeLabel({
       <Card
         className={cn(
           "pointer-events-auto",
+          isHidden && "invisible opacity-0",
           faint && "opacity-25 focus-within:opacity-100 hover:opacity-100",
           isSelected && "border-foreground/60"
         )}

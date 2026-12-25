@@ -34,8 +34,12 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
   boxes, before you publish it.
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
 - **Watch a rollout.** In 3D, each shield opens when you publish and closes only when its box reports the new policy.
-- **Simulate an attack.** One simulated agent tries to read `.env` and to send data out. The result of each step
-  comes from the records that its box sends, so a policy with a gap shows the gap. No request leaves the machine.
+- **Simulate an attack.** Pick a box. Its agent reads a poisoned issue, then tries to read `.env` and to send data
+  out. The same attack then plays on a box in the other mode (enforced or log-only), and the two results stand side
+  by side. In 3D the camera follows the attack. Drag or press Esc to move the camera yourself.
+
+Each step of the attack waits for the record that the box sends, so a policy with a gap shows the gap. A step
+without a record stays empty. Simulated boxes send no request.
 
 ## Run a real box
 
@@ -50,6 +54,14 @@ refuses a policy, the real box keeps the last good one and the UI shows Box's er
 
 The agent in `examples/curl-agent` sends anonymous GET requests to six public hosts, one every five seconds.
 It uses no model and no credential. The example is written for macOS.
+
+The agent also plays the demo attack when you pick its box. The runner gives it a home folder of its own in
+`.box/run/<name>/home`, with a `.env` that holds no secret. The attack requests carry no data, but a request that the
+policy permits does leave your machine.
+
+- Box asks the policy about a file only when its own shell or Python reads it. A path that `[agent.filesystem]`
+  grants is open to every other program, without a decision and without a record.
+- Box refuses to start when the path of its run folder is too long. Use a short `--name` in a deep folder.
 
 ## Connect your own box
 

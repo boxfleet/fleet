@@ -6,9 +6,10 @@ policy = {{policy}}
 [agent]
 command = ["/bin/bash", "--noprofile", "--norc", {{agent_script}}]
 workspace = {{workspace}}
-env = { PATH = "/usr/bin:/bin", HOME = {{workspace}} }
+env = { PATH = "/usr/bin:/bin", HOME = {{home}}, INBOX = {{inbox}}, STEP_SECONDS = {{step_seconds}} }
 
 [agent.filesystem]
+read = [{{inbox}}]
 read_file = [{{agent_script}}, "/private/etc/ssl/openssl.cnf", "/private/etc/ssl/cert.pem"]
 exec = ["/usr/bin/curl", "/bin/sleep"]
 

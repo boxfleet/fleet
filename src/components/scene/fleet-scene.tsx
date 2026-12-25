@@ -1,6 +1,6 @@
 import { Grid, OrbitControls, RoundedBox } from "@react-three/drei"
 import { Canvas, useFrame, useThree } from "@react-three/fiber"
-import { Ban } from "lucide-react"
+import { Ban, Eye } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import {
   useCallback,
@@ -16,6 +16,7 @@ import {
   BufferGeometry,
   Color,
   Float32BufferAttribute,
+  MathUtils,
   Vector3,
   type Group,
   type Mesh,
@@ -24,10 +25,20 @@ import {
 
 import { AgentLogo, CoverageMark } from "@/components/fleet/marks"
 import { useVisibleDestinations } from "@/lib/destinations"
-import { accepts, acceptsBox, type Filter } from "@/lib/filter"
+import { accepts, type Filter } from "@/lib/filter"
 import { summaryOf, type Destination, type FleetBox } from "@/lib/fleet-model"
 import type { FleetView } from "@/lib/fleet-store"
 import type { Flow } from "@/lib/flows"
+import {
+  ATTACK_PLACES,
+  boxesInView,
+  newestOf,
+  resultOf,
+  trailsOf,
+  type StepResult,
+  type Story,
+} from "@/lib/story"
+import { cn } from "@/lib/utils"
 import type { Decision, Revision } from "@/shared/types"
 import { Bloom } from "./bloom"
 import {
@@ -47,7 +58,9 @@ import {
 } from "./layout"
 import { Packets } from "./packets"
 import { Shield, type ShieldHandle } from "./shield"
+import { attackShot, closeUp, wideShot, type Shot } from "./shots"
 import { agentTexture, serviceTexture } from "./tile-texture"
+import { Trail } from "./trails"
 
 interface Props {
   view: FleetView
@@ -55,6 +68,10 @@ interface Props {
   flows: Flow[]
   desired: Revision | undefined
   filter: Filter
+  story: Story | undefined
+  /** The viewer took the camera, so the story must not move it. */
+  isFree: boolean
+  onFree: () => void
   slots: string[]
   onSlots: (slots: string[]) => void
   onFocusBox: (name: string) => void
@@ -69,6 +86,9 @@ export default function FleetScene({
   flows,
   desired,
   filter,
+  story,
+  isFree,
+  onFree,
   slots,
   onSlots,
   onFocusBox,
@@ -78,13 +98,7 @@ export default function FleetScene({
 }: Props) {
   const still = useReducedMotion() ?? false
   const live = boxes.filter((box) => box.coverage !== "ended")
-  const shown =
-    live.length <= MAX_BOXES
-      ? live
-      : [
-          ...live.filter((box) => acceptsBox(filter, box)),
-          ...live.filter((box) => !acceptsBox(filter, box)),
-        ].slice(0, MAX_BOXES)
+  const shown = boxesInView(live, filter, story, MAX_BOXES)
   const isFiltered =
     filter.boxes.length > 0 ||
     filter.apps.length > 0 ||
@@ -97,7 +111,11 @@ export default function FleetScene({
     view,
     slots,
     onSlots,
-    isFiltered ? [...filter.apps, ...matching.map(({ app }) => app)] : []
+    story
+      ? ATTACK_PLACES
+      : isFiltered
+        ? [...filter.apps, ...matching.map(({ app }) => app)]
+        : []
   )
 
   const boxKey = shown.map(({ run }) => run.runId).join()
@@ -113,8 +131,12 @@ export default function FleetScene({
   const brightApps = new Set(matching.map(({ app }) => app))
   const isBoxFaint = ({ name, run }: FleetBox) =>
     isFiltered && !filter.boxes.includes(name) && !brightBoxes.has(run.runId)
+  const trails = trailsOf(story)
+  const aim = story?.phase === "attack" ? ATTACK_PLACES[story.step] : undefined
   const isAppFaint = (id: string) =>
-    isFiltered && !filter.apps.includes(id) && !brightApps.has(id)
+    story
+      ? id !== aim && !trails.some(({ place }) => place === id)
+      : isFiltered && !filter.apps.includes(id) && !brightApps.has(id)
   const shields = useRef(new Map<string, ShieldHandle>())
   const [beams, setBeams] = useState<{ id: number; to: Vector3 }[]>([])
   const nextBeam = useRef(0)
@@ -128,14 +150,14 @@ export default function FleetScene({
   }, [])
 
   const anchors = useRef(new Map<HTMLElement, Vector3>())
-  const [stops, setStops] = useState<Decision[]>([])
-  const showStop = useCallback((decision: Decision) => {
-    setStops((current) => [
+  const [denials, setDenials] = useState<Decision[]>([])
+  const showDenial = useCallback((decision: Decision) => {
+    setDenials((current) => [
       ...current.filter(({ runId }) => runId !== decision.runId),
       decision,
     ])
     setTimeout(
-      () => setStops((current) => current.filter((one) => one !== decision)),
+      () => setDenials((current) => current.filter((one) => one !== decision)),
       STOP_MS
     )
   }, [])
@@ -143,11 +165,28 @@ export default function FleetScene({
   const loaded = live.filter(
     ({ coverage }) => coverage === "enforced" || coverage === "log_only"
   ).length
-  const focus =
+  const placeOfRun = (boxName: string) => {
+    const box = newestOf(shown, boxName)
+    return box && boxPlaces.get(box.run.runId)
+  }
+  const focused =
     filter.boxes.length === 1
       ? shown.find(({ name }) => name === filter.boxes[0])
       : undefined
-
+  const focus = focused && boxPlaces.get(focused.run.runId)
+  const attacked = story && placeOfRun(story.scenes[story.now].boxName)
+  const record = story?.scenes[story.now].records[story.step]
+  const result = record && resultOf(record)
+  const cast = (story?.scenes ?? []).flatMap(
+    ({ boxName }) => newestOf(shown, boxName)?.run.runId ?? []
+  )
+  const phase = story?.phase
+  const isTelling = phase === "approach" || phase === "attack"
+  const isAside = ({ run }: FleetBox) =>
+    isTelling
+      ? run.boxName !== story?.scenes[story.now].boxName
+      : phase === "verdict" && !cast.includes(run.runId)
+  const goal = aim ? appPlaces.get(aim) : undefined
   return (
     <div className="relative min-h-[520px] flex-1">
       <Canvas
@@ -187,7 +226,7 @@ export default function FleetScene({
         ))}
         <Lanes
           flows={isFiltered ? matching : flows}
-          strong={isFiltered}
+          strong={isFiltered && !story}
           boxPlaces={boxPlaces}
           appPlaces={appPlaces}
         />
@@ -201,6 +240,7 @@ export default function FleetScene({
               place={place}
               shields={shields}
               faint={isBoxFaint(box)}
+              isAside={isAside(box)}
               onProof={beam}
               onFocus={() => onFocusBox(box.name)}
             />
@@ -219,22 +259,42 @@ export default function FleetScene({
             />
           )
         })}
+        {trails.map(({ key, boxName, place, result }) => {
+          const box = placeOfRun(boxName)
+          const app = appPlaces.get(place)
+          return (
+            box &&
+            app && <Trail key={key} box={box} app={app} result={result} />
+          )
+        })}
         <Packets
           boxes={shown}
           filter={filter}
           boxPlaces={boxPlaces}
           appPlaces={appPlaces}
           shields={shields}
-          onStop={showStop}
+          onDeny={showDenial}
           still={still}
         />
-        <Camera focus={focus && boxPlaces.get(focus.run.runId)} still={still} />
+        <Camera
+          focus={focus}
+          attacked={attacked}
+          goal={goal}
+          result={result}
+          phase={phase}
+          cast={cast
+            .map((runId) => boxPlaces.get(runId))
+            .filter((place) => !!place)}
+          isFree={!!story && isFree}
+          still={still}
+          onFree={onFree}
+        />
         <LabelProjector anchors={anchors} />
         <Bloom />
       </Canvas>
       <AnchorsContext value={anchors}>
         <div className="pointer-events-none absolute inset-0 isolate overflow-hidden">
-          {desired && (
+          {desired && !isTelling && (
             <Anchored place={CORE_LABEL}>
               <Card className="flex-col gap-0">
                 <span className="font-semibold">Policy r{desired.rev}</span>
@@ -253,6 +313,7 @@ export default function FleetScene({
                 place={below(place, 1.35, 0.5)}
                 name={box.name}
                 faint={isBoxFaint(box)}
+                isHidden={isTelling || isAside(box)}
                 isSelected={filter.boxes.includes(box.name)}
                 onFocus={() => onFocusBox(box.name)}
                 onDetails={() => onBox(box.run.runId)}
@@ -277,6 +338,7 @@ export default function FleetScene({
                 place={below(place, 1.15)}
                 name={service.name}
                 faint={isAppFaint(id)}
+                isHidden={!!story && isAppFaint(id)}
                 isSelected={filter.apps.includes(id)}
                 onFocus={() => onFocusApp(id)}
                 onDetails={() => onDestination(id)}
@@ -290,7 +352,7 @@ export default function FleetScene({
             )
           })}
           <AnimatePresence>
-            {stops.map((decision) => {
+            {denials.map((decision) => {
               const place = boxPlaces.get(decision.runId)
               if (!place) return null
               return (
@@ -299,9 +361,16 @@ export default function FleetScene({
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
-                    className="flex items-center gap-1 rounded bg-stop px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-background"
+                    className={cn(
+                      "flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-background",
+                      decision.enforced ? "bg-stop" : "bg-wait"
+                    )}
                   >
-                    <Ban aria-hidden className="size-3" />
+                    {decision.enforced ? (
+                      <Ban aria-hidden className="size-3" />
+                    ) : (
+                      <Eye aria-hidden className="size-3" />
+                    )}
                     {summaryOf(decision)}
                   </motion.p>
                 </Anchored>
@@ -330,11 +399,14 @@ const pointer = {
   onPointerOut: () => (document.body.style.cursor = ""),
 }
 
+const ASIDE_SCALE = 0.22
+
 function BoxNode({
   box,
   place,
   shields,
   faint,
+  isAside,
   onProof,
   onFocus,
 }: {
@@ -342,6 +414,8 @@ function BoxNode({
   place: Vector3
   shields: RefObject<Map<string, ShieldHandle>>
   faint: boolean
+  /** Makes room, so that it does not hide the path of the attack. */
+  isAside: boolean
   onProof: (to: Vector3) => void
   onFocus: () => void
 }) {
@@ -352,8 +426,15 @@ function BoxNode({
     return () => void all.delete(runId)
   }
   useEffect(() => () => void (document.body.style.cursor = ""), [])
+  const group = useRef<Group>(null)
+  useFrame((_, delta) => {
+    const scale = group.current?.scale
+    scale?.setScalar(
+      MathUtils.damp(scale.x, isAside ? ASIDE_SCALE : 1, 5, delta)
+    )
+  })
   return (
-    <group position={place}>
+    <group ref={group} position={place}>
       <RoundedBox
         args={[1.05, 1.05, 1.05]}
         radius={0.12}
@@ -592,19 +673,46 @@ function Beam({ to }: { to: Vector3 }) {
   )
 }
 
-const HOME = {
+const HOME: Shot = {
   target: new Vector3(0, 3.3, -2.2),
   position: new Vector3(0, 10, 19.5),
 }
 
-/** Flies to the one box in the filter, and sways a little until somebody takes the controls. */
+const boxShot = ({ x, y, z }: Vector3): Shot => ({
+  target: new Vector3(x * 0.8, y + 1.3, z - 1.4),
+  position: new Vector3(x * 1.05 + 0.8, y + 3.4, z + 9),
+})
+
+/** Flies to each new shot, and sways a little until somebody takes the controls. */
 function Camera({
   focus,
+  attacked,
+  goal: app,
+  result,
+  phase,
+  cast,
+  isFree,
   still,
+  onFree,
 }: {
   focus: Vector3 | undefined
+  attacked: Vector3 | undefined
+  goal: Vector3 | undefined
+  result: StepResult | undefined
+  phase: Story["phase"] | undefined
+  cast: Vector3[]
+  isFree: boolean
   still: boolean
+  onFree: () => void
 }) {
+  const [first, second] = cast
+  const shot = useMemo(() => {
+    if (!attacked) return focus ? boxShot(focus) : HOME
+    if (phase === "approach") return closeUp(attacked)
+    if (phase === "attack") return attackShot(attacked, app, result)
+    return wideShot([first, second].filter((place) => !!place))
+  }, [attacked, phase, app, result, focus, first, second])
+
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const { camera } = useThree()
   const isFlying = useRef(false)
@@ -616,17 +724,13 @@ function Camera({
   }))
 
   useEffect(() => {
-    if (focus) {
-      goal.target.set(focus.x * 0.8, focus.y + 1.3, focus.z - 1.4)
-      goal.position.set(focus.x * 1.05 + 0.8, focus.y + 3.4, focus.z + 9)
-    } else {
-      goal.target.copy(HOME.target)
-      goal.position.copy(HOME.position)
-    }
+    if (isFree) return
+    goal.target.copy(shot.target)
+    goal.position.copy(shot.position)
     isFlying.current = true
     isHeld.current = false
     swayFrom.current = undefined
-  }, [focus, goal])
+  }, [shot, isFree, goal])
 
   useFrame(({ clock }, delta) => {
     const orbit = controls.current
@@ -654,12 +758,13 @@ function Camera({
     <OrbitControls
       ref={controls}
       enablePan={false}
-      minDistance={5}
+      minDistance={3}
       maxDistance={28}
       maxPolarAngle={1.48}
       onStart={() => {
         isFlying.current = false
         isHeld.current = true
+        onFree()
       }}
     />
   )

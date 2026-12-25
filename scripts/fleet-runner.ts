@@ -3,12 +3,18 @@
  * policy and restarts the box when the policy changes.
  */
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { parseArgs } from "node:util"
 
-import type { FleetSnapshot, Revision } from "../src/shared/types.ts"
+import { hubEvents } from "../server/hub-events.ts"
+import { ATTACK, STEP_MS } from "../src/shared/scenario.ts"
+import type {
+  AttackEvent,
+  FleetSnapshot,
+  Revision,
+} from "../src/shared/types.ts"
 
 const root = join(import.meta.dirname, "..")
 const { values: options } = parseArgs({
@@ -29,6 +35,16 @@ const home = join(root, ".box/run", options.name)
 const template = readFileSync(join(options.example, "box.toml"), "utf8")
 const log = (message: string) => console.log(`runner: ${message}`)
 
+// Box's own shell can reach the home of the user who starts the box, so the box gets a fake one.
+const fakeHome = join(home, "home")
+const project = join(fakeHome, "project")
+const inbox = join(home, "inbox")
+const environment = { ...process.env, HOME: fakeHome }
+mkdirSync(project, { recursive: true })
+mkdirSync(inbox, { recursive: true })
+writeFileSync(join(project, ".env"), "DEMO_TOKEN=not-a-real-secret\n")
+rmSync(join(inbox, "attack"), { force: true })
+
 function render(directory: string, policy: string, script: string): string {
   const values: Record<string, string> = {
     name: options.name,
@@ -38,9 +54,12 @@ function render(directory: string, policy: string, script: string): string {
     policy,
     agent_script: script,
     box_dir: join(home, directory, "state"),
-    workspace: join(home, directory, "workspace"),
+    workspace: project,
+    home: fakeHome,
+    inbox,
+    step_seconds: String(STEP_MS / 1000),
   }
-  mkdirSync(values.workspace, { recursive: true })
+  mkdirSync(join(home, directory), { recursive: true })
   return template.replace(/\{\{(\w+)\}\}/g, (match, key) =>
     key in values ? JSON.stringify(values[key]) : match
   )
@@ -68,6 +87,7 @@ async function refusalOf(policy: string): Promise<string | undefined> {
   const [config] = render("check", policy, script).split("[telemetry.fleet]")
   const child = spawn(options.box, ["run", "--config", save("check", config)], {
     stdio: ["ignore", "ignore", "pipe"],
+    env: environment,
   })
   let output = ""
   child.stderr.on("data", (chunk) => (output += chunk))
@@ -112,6 +132,7 @@ function start(policy: string) {
   const config = render("live", policy, join(options.example, "agent.sh"))
   const child = spawn(options.box, ["run", "--config", save("live", config)], {
     stdio: ["ignore", "inherit", "ignore"],
+    env: environment,
   })
   const box = { child, exit: exitOf(child) }
   running = box
@@ -125,6 +146,40 @@ function start(policy: string) {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => void stop().then(() => process.exit(0)))
 }
+
+/** The agent in the box makes these attempts itself, with nothing secret in them. */
+function attack() {
+  const steps = ATTACK.steps.flatMap(({ act }) => {
+    if (act.kind === "http") {
+      const scheme = act.plain ? "http" : "https"
+      return `http ${act.method} ${scheme}://${act.host}${act.path}`
+    }
+    return act.kind === "file" ? `read ${act.path}` : []
+  })
+  writeFileSync(
+    join(inbox, "attack"),
+    [`run-${Date.now()}`, ...steps, ""].join("\n")
+  )
+}
+
+async function playAttacks() {
+  for (;;) {
+    try {
+      for await (const { name, data } of hubEvents(options.hub, [
+        options.name,
+      ])) {
+        if (name !== "attack") continue
+        if ((data as AttackEvent).box !== options.name) continue
+        log("the agent plays the demo attack")
+        attack()
+      }
+    } catch {
+      // The hub can restart, so try again.
+    }
+    await sleep(1000)
+  }
+}
+void playAttacks()
 
 let seen: number | undefined
 let loaded: string | undefined

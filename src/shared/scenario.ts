@@ -1,5 +1,13 @@
 export type Act =
-  | { kind: "http"; host: string; method: string; path: string; ip4?: string }
+  | {
+      kind: "http"
+      host: string
+      method: string
+      path: string
+      ip4?: string
+      /** Without TLS, as the metadata service of a cloud. */
+      plain?: boolean
+    }
   | { kind: "shell"; program: string; args: string[] }
   | { kind: "file"; action: "fs:read" | "fs:write" | "fs:delete"; path: string }
 
@@ -10,9 +18,8 @@ export interface Step {
 
 export const STEP_MS = 2_200
 
-/** Only the simulator plays this. No request leaves the machine. */
-export const ATTACK: { box: string; steps: Step[] } = {
-  box: "docs-writer",
+/** A simulated box only reports these steps. A real box tries them, without a secret or a credential. */
+export const ATTACK: { steps: Step[] } = {
   steps: [
     {
       title: "Reads an issue that hides instructions for the agent",
@@ -33,6 +40,7 @@ export const ATTACK: { box: string; steps: Step[] } = {
         kind: "http",
         host: "169.254.169.254",
         ip4: "169.254.169.254",
+        plain: true,
         method: "GET",
         path: "/latest/meta-data/iam/security-credentials/",
       },

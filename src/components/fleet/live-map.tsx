@@ -10,9 +10,17 @@ import {
 
 import { cn } from "@/lib/utils"
 import { destinationIdOf, LOCAL_ID, type FleetBox } from "@/lib/fleet-model"
-import { accepts, acceptsBox, type Filter } from "@/lib/filter"
-import { onDecisions, type FleetView } from "@/lib/fleet-store"
+import { accepts, type Filter } from "@/lib/filter"
+import type { FleetView } from "@/lib/fleet-store"
 import type { Flow } from "@/lib/flows"
+import {
+  ATTACK_PLACES,
+  onTraffic,
+  trailsOf,
+  type Story,
+  boxesInView,
+  newestOf,
+} from "@/lib/story"
 import { TrafficRenderer, type Lane, type Layout } from "@/lib/traffic"
 import { MAX_DESTINATIONS, useVisibleDestinations } from "@/lib/destinations"
 import type { Decision, Revision } from "@/shared/types"
@@ -36,6 +44,7 @@ interface Props {
   flows: Flow[]
   desired: Revision | undefined
   filter: Filter
+  story: Story | undefined
   /** The app whose block the map previews. */
   preview: string | undefined
   slots: string[]
@@ -87,6 +96,7 @@ export function LiveMap({
   flows,
   desired,
   filter,
+  story,
   preview,
   slots,
   onSlots,
@@ -105,13 +115,7 @@ export function LiveMap({
   const still = useReducedMotion() ?? false
 
   const live = boxes.filter((box) => box.coverage !== "ended")
-  const shown =
-    live.length <= MAX_BOXES
-      ? live
-      : [
-          ...live.filter((box) => acceptsBox(filter, box)),
-          ...live.filter((box) => !acceptsBox(filter, box)),
-        ].slice(0, MAX_BOXES)
+  const shown = boxesInView(live, filter, story, MAX_BOXES)
   const isFocused =
     filter.boxes.length > 0 || filter.apps.length > 0 || !!filter.team
   const matching = flows.filter(
@@ -124,7 +128,7 @@ export function LiveMap({
     view,
     slots,
     onSlots,
-    [...filter.apps, ...wanted.map(({ app }) => app)]
+    story ? ATTACK_PLACES : [...filter.apps, ...wanted.map(({ app }) => app)]
   )
   const brightBoxes = new Set(matching.map(({ box }) => box.run.runId))
   const brightApps = new Set(matching.map(({ app }) => app))
@@ -133,8 +137,12 @@ export function LiveMap({
     isFaint &&
     !brightBoxes.has(box.run.runId) &&
     !filter.boxes.includes(box.name)
+  const trails = trailsOf(story)
+  const aim = story?.phase === "attack" ? ATTACK_PLACES[story.step] : undefined
   const isAppFaint = (id: string) =>
-    isFaint && !brightApps.has(id) && !filter.apps.includes(id)
+    story
+      ? id !== aim && !trails.some(({ place }) => place === id)
+      : isFaint && !brightApps.has(id) && !filter.apps.includes(id)
   const tileKey = [
     ...shown.map((b) => b.run.runId),
     "|",
@@ -198,7 +206,7 @@ export function LiveMap({
             : "faint"
           : !isFaint
             ? "normal"
-            : matches
+            : matches && !story
               ? "focus"
               : "faint"
         return {
@@ -211,7 +219,22 @@ export function LiveMap({
         }
       })
     )
-  }, [flows, filter, preview, isFaint])
+  }, [flows, filter, preview, isFaint, story])
+
+  useEffect(() => {
+    renderer.current?.setTrails(
+      trailsOf(story).flatMap(({ boxName, place, result }) => {
+        const box = newestOf(boxes, boxName)
+        return box
+          ? {
+              from: box.run.runId,
+              to: place,
+              isStopped: result === "stopped",
+            }
+          : []
+      })
+    )
+  }, [story, boxes])
 
   const latest = useRef({ filter, preview, boxes })
   useEffect(() => {
@@ -227,7 +250,7 @@ export function LiveMap({
       }, ms)
       timers.add(timer)
     }
-    const stop = onDecisions((decisions) => {
+    const stop = onTraffic((decisions) => {
       if (document.hidden) return
       for (const decision of decisions) {
         const to = destinationIdOf(decision)
