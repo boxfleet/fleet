@@ -147,6 +147,17 @@ export interface Prediction extends Result {
   path: AttackPath
 }
 
+/** An open path is not always a problem: a policy permits apps on purpose. */
+export type PathVerdict =
+  "exposed" | "review" | "allowed" | "unknown" | "stopped"
+
+export function verdictOf({ path, state, cause }: Prediction): PathVerdict {
+  if (cause === "log_only") return "exposed"
+  if (cause === "site_may_drop_data") return "allowed"
+  if (state !== "open") return state
+  return path.goal === "data" ? "allowed" : "review"
+}
+
 /** Box decides the connection first, and the request only after the server answers. */
 function questionsOf(act: Act): [string, Record<string, string>][] {
   if (act.kind === "file") return [[act.action, { path: act.path }]]
@@ -195,7 +206,7 @@ export function predict(
       enforcement === "log_only" && best.state !== "open"
         ? { ...best, state: "open", cause: "log_only" }
         : best
-    return path.siteMayDropData && result.state === "open"
+    return path.siteMayDropData && result.cause === "permitted"
       ? { path, ...result, state: "unknown", cause: "site_may_drop_data" }
       : { path, ...result }
   })
@@ -225,18 +236,18 @@ export const unionOf = (lists: AttackPath[][]): AttackPath[] => [
 
 export interface PathChange {
   path: AttackPath
-  before: PathState
-  after: PathState
+  before: PathVerdict
+  after: PathVerdict
 }
 
 export function comparePaths(before: Rule[], after: Rule[]): PathChange[] {
   const paths = unionOf([pathsIn(before), pathsIn(after)])
   const next = predict(after, "enforce", paths)
   return predict(before, "enforce", paths)
-    .map(({ path, state }, index) => ({
-      path,
-      before: state,
-      after: next[index].state,
+    .map((prediction, index) => ({
+      path: prediction.path,
+      before: verdictOf(prediction),
+      after: verdictOf(next[index]),
     }))
     .filter((change) => change.before !== change.after)
 }

@@ -17,8 +17,8 @@ vi.mock("./fleet-store", () => ({
   startAttack: hub.startAttack,
 }))
 
-const { castOf, onTraffic, playStory, resultOf } = await import("./story")
-type Story = Parameters<Parameters<typeof playStory>[1]>[0]
+const { castOf, onTraffic, resultOf, StoryPlayer } = await import("./story")
+type Story = import("./story").Story
 
 const box = (name: string, coverage: string, simulated = true) =>
   ({
@@ -73,25 +73,38 @@ describe("the cast", () => {
 })
 
 describe("the story", () => {
-  function play(cast: FleetBox[]) {
-    let story: Story | undefined
-    const control = new AbortController()
-    const end = playStory(cast, (next) => (story = next), control.signal)
-    end.catch(() => undefined)
-    return { control, end, story: () => story! }
-  }
+  const LONG = 120_000
+  const players: InstanceType<typeof StoryPlayer>[] = []
+  afterEach(() => players.splice(0).forEach((player) => player.end()))
 
-  it("keeps early records of a real box for their own moment", async () => {
+  function play(...cast: FleetBox[]) {
+    let story: Story | undefined
+    const fail = vi.fn()
+    const player = new StoryPlayer(cast, (next) => (story = next), fail)
+    players.push(player)
+    return { player, fail, story: () => story! }
+  }
+  const reachAttack = () => vi.advanceTimersByTimeAsync(3_600)
+  const reportAll = (name: string) =>
+    ATTACK.steps.map((_, step) => report(name, step))
+
+  function watchTraffic() {
     const seen: Decision[] = []
     const stop = onTraffic((decisions) => seen.push(...decisions))
-    const { story, end } = play([box("real", "enforced", false)])
-    await vi.advanceTimersByTimeAsync(2_700)
-    const sent = ATTACK.steps.map((_, step) => report("real", step))
+    return { seen, stop }
+  }
+
+  it("keeps early records for their own moment, and holds each result long enough to read", async () => {
+    const { seen, stop } = watchTraffic()
+    const { story } = play(box("real", "enforced", false))
+    await reachAttack()
+    const sent = reportAll("real")
     expect(seen).toEqual([])
-    await vi.advanceTimersByTimeAsync(1_200)
+    await vi.advanceTimersByTimeAsync(2_000)
     expect(seen).toEqual([sent[0]])
-    await vi.advanceTimersByTimeAsync(20_000)
-    await end
+    await vi.advanceTimersByTimeAsync(3_500)
+    expect(story()).toMatchObject({ step: 0, isTold: true })
+    await vi.advanceTimersByTimeAsync(LONG)
     stop()
     expect(seen).toEqual(sent)
     expect(story()).toEqual({
@@ -99,18 +112,75 @@ describe("the story", () => {
       now: 0,
       step: 5,
       phase: "verdict",
+      isTold: false,
+      isPlaying: false,
+      isFirst: false,
+      known: [0, 1, 2, 3, 4, 5],
     })
     expect(sent.map(resultOf)).toEqual(["through", ...Array(5).fill("stopped")])
   })
 
+  it("stays on the step while it is paused, and goes on from there", async () => {
+    const { player, story } = play(box("docs", "enforced"))
+    await reachAttack()
+    reportAll("docs")
+    player.toggle()
+    await vi.advanceTimersByTimeAsync(LONG)
+    expect(story()).toMatchObject({ step: 0, isTold: true, isPlaying: false })
+    player.toggle()
+    expect(story()).toMatchObject({ step: 1, isTold: false, isPlaying: true })
+  })
+
+  it("plays the recording again without a second attack", async () => {
+    const { player, story } = play(box("docs", "enforced"))
+    await reachAttack()
+    const sent = reportAll("docs")
+    await vi.advanceTimersByTimeAsync(LONG)
+    const { seen, stop } = watchTraffic()
+    player.toggle()
+    expect(story()).toMatchObject({
+      phase: "approach",
+      isPlaying: true,
+      scenes: [{ records: [] }],
+    })
+    await vi.advanceTimersByTimeAsync(LONG)
+    stop()
+    expect(story().phase).toBe("verdict")
+    expect(seen).toEqual(sent)
+    expect(hub.startAttack).toHaveBeenCalledTimes(1)
+  })
+
+  it("steps back and forward, and tells only the steps up to that moment", async () => {
+    const { player, story } = play(box("docs", "enforced"))
+    await reachAttack()
+    const sent = reportAll("docs")
+    await vi.advanceTimersByTimeAsync(LONG)
+    player.seek(0, 3)
+    expect(story()).toMatchObject({ step: 3, isPlaying: false })
+    expect(story().scenes[0].records).toEqual(sent.slice(0, 3))
+    player.previous()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(story().scenes[0].records).toEqual(sent.slice(0, 3))
+    player.next()
+    expect(story()).toMatchObject({ step: 3, isTold: false })
+  })
+
+  it("keeps recording while the person reads an earlier step", async () => {
+    const { player, story } = play(box("docs", "enforced"))
+    await reachAttack()
+    report("docs", 0)
+    player.previous()
+    report("docs", 1)
+    expect(story()).toMatchObject({ phase: "approach", known: [0, 1] })
+  })
+
   it("leaves a step empty when the box reports only a later one", async () => {
-    const { story, end } = play([box("docs", "enforced")])
-    await vi.advanceTimersByTimeAsync(2_700)
+    const { player, story } = play(box("docs", "enforced"))
+    await reachAttack()
     const [first, ...others] = [0, 2, 3, 4, 5].map((step) =>
       report("docs", step)
     )
-    await vi.advanceTimersByTimeAsync(25_000)
-    await end
+    await vi.advanceTimersByTimeAsync(LONG)
     expect(story().scenes).toEqual([
       {
         box: "docs",
@@ -118,51 +188,52 @@ describe("the story", () => {
         records: [first, undefined, ...others],
       },
     ])
+    player.seek(0, 2)
+    player.previous()
+    expect(story().step).toBe(0)
   })
 
   it("ignores the last steps of an attack that a restart cut short", async () => {
-    const { story, end } = play([box("docs", "enforced")])
-    await vi.advanceTimersByTimeAsync(2_700)
+    const { story } = play(box("docs", "enforced"))
+    await reachAttack()
     report("docs", 4)
-    const sent = ATTACK.steps.map((_, step) => report("docs", step))
-    await vi.advanceTimersByTimeAsync(25_000)
-    await end
-    expect(story().scenes).toEqual([
-      { box: "docs", boxName: "id-docs", records: sent },
-    ])
+    const sent = reportAll("docs")
+    await vi.advanceTimersByTimeAsync(LONG)
+    expect(story().scenes[0].records).toEqual(sent)
   })
 
-  it("tells nothing more when it ends during the start request", async () => {
-    let answer = () => {}
+  it("reports a failed start once, and nothing after the person ends the story", async () => {
+    hub.startAttack.mockRejectedValue(new Error("no hub"))
+    const failed = play(box("docs", "enforced"))
+    await reachAttack()
+    expect(failed.fail.mock.calls).toEqual([[new Error("no hub")]])
+
+    let refuse = () => {}
     hub.startAttack.mockImplementationOnce(
-      (box) => new Promise((resolve) => (answer = () => resolve({ box })))
+      () => new Promise((_, reject) => (refuse = () => reject(new Error())))
     )
-    const { control, story, end } = play([box("docs", "enforced")])
-    await vi.advanceTimersByTimeAsync(2_700)
-    control.abort()
-    answer()
-    await expect(end).rejects.toThrow()
-    expect(story().phase).toBe("approach")
+    const ended = play(box("docs", "enforced"))
+    await reachAttack()
+    ended.player.end()
+    refuse()
+    await vi.advanceTimersByTimeAsync(LONG)
+    expect(ended.fail).not.toHaveBeenCalled()
+    expect(ended.story()).toMatchObject({ phase: "attack", step: 0 })
+    hub.startAttack.mockImplementation(async (name) => ({ box: name }))
   })
 
   it("goes on to the next box when the first one is silent", async () => {
-    const { story, control } = play([
-      box("docs", "enforced"),
-      box("notebook", "log_only"),
-    ])
-    await vi.advanceTimersByTimeAsync(24_000)
+    const { story } = play(box("docs", "enforced"), box("notebook", "log_only"))
+    await vi.advanceTimersByTimeAsync(25_000)
     expect(hub.startAttack.mock.calls).toEqual([["docs"], ["notebook"]])
     expect(story()).toMatchObject({ now: 1, step: 0 })
-    control.abort()
   })
 
   it("gives the traffic of the box back when it ends early", async () => {
-    const seen: Decision[] = []
-    const stop = onTraffic((decisions) => seen.push(...decisions))
-    const { control, end } = play([box("docs", "enforced")])
-    await vi.advanceTimersByTimeAsync(2_700)
-    control.abort()
-    await expect(end).rejects.toThrow()
+    const { seen, stop } = watchTraffic()
+    const { player } = play(box("docs", "enforced"))
+    await reachAttack()
+    player.end()
     const decision = report("docs", 1)
     stop()
     expect(seen).toEqual([decision])

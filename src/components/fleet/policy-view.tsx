@@ -261,9 +261,9 @@ function DraftCheck({
                 className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
               >
                 <span className="font-medium">{path.title}</span>
-                <PathMark state={before} className="text-muted-foreground" />
+                <PathMark verdict={before} className="text-muted-foreground" />
                 <ArrowRight aria-hidden className="size-3" />
-                <PathMark state={after} />
+                <PathMark verdict={after} />
               </li>
             ))}
           </ul>

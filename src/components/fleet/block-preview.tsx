@@ -19,7 +19,7 @@ function pathsClosedBy(desired: Revision, domains: string[]): string[] {
   try {
     const next = renderPolicy(base, [...blockedHosts, ...domains], allowedHosts)
     return comparePaths(parsePolicy(text), parsePolicy(next))
-      .filter(({ before }) => before === "open")
+      .filter(({ after }) => after === "stopped")
       .map(({ path }) => path.title)
   } catch {
     return []

@@ -14,18 +14,26 @@ export interface Scene {
   records: (Decision | undefined)[]
 }
 
+/** One moment of the story. The scenes hold only what the story has told so far. */
 export interface Story {
   scenes: Scene[]
   now: number
   step: number
   phase: "approach" | "attack" | "verdict"
+  /** The step has its result: a record, or no record at all. */
+  isTold: boolean
+  isPlaying: boolean
+  isFirst: boolean
+  /** The steps of this scene that already have a record. */
+  known: number[]
 }
 
 export type StepResult = "stopped" | "through"
 
-const APPROACH_MS = 2_600
-const ATTEMPT_MS = 1_100
-const RESULT_MS = 1_700
+const APPROACH_MS = 3_500
+const ATTEMPT_MS = 2_000
+const RESULT_MS = 3_800
+const NO_RECORD_MS = 1_500
 /** A real box takes some seconds to start, and exports its records in groups. */
 const QUIET_MS = 15_000
 
@@ -142,121 +150,269 @@ function isAbout(decision: Decision, act: Act): boolean {
 
 type Listener = (decisions: Decision[]) => void
 const trafficListeners = new Set<Listener>()
-let staged: string | undefined
+const staged = new Set<string>()
 
 const show: Listener = (decisions) =>
   trafficListeners.forEach((listener) => listener(decisions))
 
 onDecisions((decisions) =>
-  show(decisions.filter(({ boxName }) => boxName !== staged))
+  show(decisions.filter(({ boxName }) => !staged.has(boxName)))
 )
 
-/** Live decisions, except that the story shows those of its own box at its own pace. */
+/** Live decisions, except that the story shows those of its boxes at its own pace. */
 export function onTraffic(listener: Listener) {
   trafficListeners.add(listener)
   return () => void trafficListeners.delete(listener)
 }
 
-function pause(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted()
-    const stop = () => {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", stop)
-      resolve()
-    }, ms)
-    signal.addEventListener("abort", stop, { once: true })
-  })
+interface Recording extends Scene {
+  hasStarted: boolean
+  isOver: boolean
 }
 
-export async function playStory(
-  cast: FleetBox[],
-  update: (story: Story) => void,
-  signal: AbortSignal
-) {
-  const scenes: Scene[] = cast.map(({ name, run }) => ({
-    box: name,
-    boxName: run.boxName,
-    records: [],
-  }))
-  const tell = (now: number, step: number, phase: Story["phase"]) =>
-    update({ scenes: [...scenes], now, step, phase })
+const FRAMES_PER_SCENE = ATTACK.steps.length + 1
 
-  for (const [now, { box, boxName }] of scenes.entries()) {
-    tell(now, 0, "approach")
-    await pause(APPROACH_MS, signal)
-    const found = new Map<number, Decision>()
-    let heardAt = Date.now()
-    const stop = onDecisions((decisions) => {
+const isSettled = ({ isOver, records }: Recording, step: number) =>
+  isOver || records.length > step
+
+/** Records each attack once and tells it frame by frame, so the story can pause, go back and play again. */
+export class StoryPlayer {
+  private readonly recordings: Recording[]
+  private readonly update: (story: Story) => void
+  private readonly fail: (error: Error) => void
+  private readonly cleanups = new Set<() => void>()
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private frame = 0
+  private hasTried = false
+  private isTold = false
+  private isDue = false
+  private isPlaying = true
+  private hasEnded = false
+
+  constructor(
+    cast: FleetBox[],
+    update: (story: Story) => void,
+    fail: (error: Error) => void
+  ) {
+    this.recordings = cast.map(({ name, run }) => ({
+      box: name,
+      boxName: run.boxName,
+      records: [],
+      hasStarted: false,
+      isOver: false,
+    }))
+    this.update = update
+    this.fail = fail
+    for (const { boxName } of this.recordings) staged.add(boxName)
+    this.enter(0)
+  }
+
+  toggle = () => {
+    if (this.place.phase === "verdict") return this.replay()
+    this.isPlaying = !this.isPlaying
+    if (this.isPlaying && this.isDue) return this.enter(this.neighbour(1))
+    this.publish()
+  }
+
+  replay = () => {
+    this.isPlaying = true
+    this.enter(0)
+  }
+
+  next = () => this.turnTo(this.neighbour(1))
+  previous = () => this.turnTo(this.neighbour(-1))
+  seek = (scene: number, step: number) =>
+    this.turnTo(scene * FRAMES_PER_SCENE + 1 + step)
+
+  end() {
+    this.hasEnded = true
+    clearTimeout(this.timer)
+    this.cleanups.forEach((cleanup) => cleanup())
+    for (const { boxName } of this.recordings) staged.delete(boxName)
+  }
+
+  private get lastFrame() {
+    return this.recordings.length * FRAMES_PER_SCENE
+  }
+
+  private placeOf(frame: number): Pick<Story, "now" | "step" | "phase"> {
+    if (frame === this.lastFrame) {
+      return {
+        now: this.recordings.length - 1,
+        step: ATTACK.steps.length - 1,
+        phase: "verdict",
+      }
+    }
+    const now = Math.floor(frame / FRAMES_PER_SCENE)
+    const stage = frame % FRAMES_PER_SCENE
+    return stage === 0
+      ? { now, step: 0, phase: "approach" }
+      : { now, step: stage - 1, phase: "attack" }
+  }
+
+  private get place() {
+    return this.placeOf(this.frame)
+  }
+
+  private neighbour(direction: 1 | -1): number {
+    let frame = this.frame
+    do {
+      frame = Math.min(this.lastFrame, Math.max(0, frame + direction))
+    } while (this.isKnownEmpty(frame))
+    return frame
+  }
+
+  private isKnownEmpty(frame: number): boolean {
+    const { now, step, phase } = this.placeOf(frame)
+    const recording = this.recordings[now]
+    return (
+      phase === "attack" &&
+      isSettled(recording, step) &&
+      !recording.records[step]
+    )
+  }
+
+  private turnTo(frame: number) {
+    this.isPlaying = false
+    this.enter(frame)
+  }
+
+  private enter(frame: number) {
+    clearTimeout(this.timer)
+    this.frame = frame
+    this.hasTried = false
+    this.isTold = false
+    this.isDue = false
+    const { now, phase } = this.place
+    if (phase === "verdict") this.isPlaying = false
+    this.publish()
+    if (phase === "approach") this.advanceAfter(APPROACH_MS)
+    if (phase !== "attack") return
+    this.timer = setTimeout(() => {
+      this.hasTried = true
+      this.tell()
+    }, ATTEMPT_MS)
+    this.record(this.recordings[now])
+  }
+
+  private advanceAfter(ms: number) {
+    this.timer = setTimeout(() => {
+      this.isDue = true
+      if (this.isPlaying) this.enter(this.neighbour(1))
+    }, ms)
+  }
+
+  private tell() {
+    const { now, step, phase } = this.place
+    const recording = this.recordings[now]
+    if (
+      phase === "attack" &&
+      this.hasTried &&
+      !this.isTold &&
+      isSettled(recording, step)
+    ) {
+      this.isTold = true
+      const decision = recording.records[step]
+      if (decision) show([decision])
+      this.advanceAfter(decision ? RESULT_MS : NO_RECORD_MS)
+    }
+    this.publish()
+  }
+
+  private record(recording: Recording) {
+    if (recording.hasStarted) return
+    recording.hasStarted = true
+    let quiet: ReturnType<typeof setTimeout>
+    const stop = () => {
+      clearTimeout(quiet)
+      unsubscribe()
+      this.cleanups.delete(stop)
+    }
+    const finish = () => {
+      stop()
+      recording.isOver = true
+      this.tell()
+    }
+    const waitForMore = () => {
+      clearTimeout(quiet)
+      quiet = setTimeout(finish, QUIET_MS)
+    }
+    const unsubscribe = onDecisions((decisions) => {
+      const { boxName, records } = recording
+      let hasNew = false
       for (const decision of decisions) {
         if (decision.boxName !== boxName) continue
         const step = ATTACK.steps.findIndex(
-          ({ act }, index) => !found.has(index) && isAbout(decision, act)
+          ({ act }, index) => !records[index] && isAbout(decision, act)
         )
         // An attack that a restart of the demo cut short can still report its last steps.
-        if (step < 0 || (step > 0 && !found.has(0))) continue
-        found.set(step, decision)
-        heardAt = Date.now()
-      }
-    })
-    staged = boxName
-    try {
-      await startAttack(box)
-      signal.throwIfAborted()
-      for (const step of ATTACK.steps.keys()) {
-        tell(now, step, "attack")
-        await pause(ATTEMPT_MS, signal)
-        const isPassed = () => [...found.keys()].some((other) => other > step)
-        while (!found.has(step) && !isPassed()) {
-          if (Date.now() - heardAt > QUIET_MS) break
-          await pause(100, signal)
-        }
-        const decision = found.get(step)
-        if (!decision && !isPassed()) break
-        if (!decision) continue
-        const records = [...scenes[now].records]
+        if (step < 0 || (step > 0 && !records[0])) continue
         records[step] = decision
-        scenes[now] = { ...scenes[now], records }
-        tell(now, step, "attack")
-        show([decision])
-        await pause(RESULT_MS, signal)
+        hasNew = true
       }
-    } finally {
-      stop()
-      staged = undefined
-    }
+      if (!hasNew) return
+      if (records.length === ATTACK.steps.length) return finish()
+      waitForMore()
+      this.tell()
+    })
+    this.cleanups.add(stop)
+    waitForMore()
+    startAttack(recording.box).catch((error: Error) => {
+      if (this.hasEnded) return
+      this.end()
+      this.fail(error)
+    })
   }
-  tell(scenes.length - 1, ATTACK.steps.length - 1, "verdict")
+
+  private publish() {
+    const { now, step, phase } = this.place
+    const toldOf = (index: number) => {
+      if (phase === "verdict" || index < now) return ATTACK.steps.length
+      if (index > now || phase === "approach") return 0
+      return step + (this.isTold ? 1 : 0)
+    }
+    this.update({
+      scenes: this.recordings.map(({ box, boxName, records }, index) => ({
+        box,
+        boxName,
+        records: records.slice(0, toldOf(index)),
+      })),
+      now,
+      step,
+      phase,
+      isTold: this.isTold,
+      isPlaying: this.isPlaying,
+      isFirst: this.frame === 0,
+      known: [...ATTACK.steps.keys()].filter(
+        (index) => this.recordings[now].records[index]
+      ),
+    })
+  }
 }
 
 export function useStory(onError: (message: string) => void) {
   const [story, setStory] = useState<Story>()
-  const running = useRef<AbortController>(undefined)
+  const [player, setPlayer] = useState<StoryPlayer>()
+  const running = useRef<StoryPlayer>(undefined)
 
   const end = useCallback(() => {
-    running.current?.abort()
+    running.current?.end()
     running.current = undefined
+    setPlayer(undefined)
     setStory(undefined)
   }, [])
-  useEffect(() => () => running.current?.abort(), [])
+  useEffect(() => () => running.current?.end(), [])
 
   const play = useCallback(
-    async (cast: FleetBox[]) => {
-      running.current?.abort()
-      const control = new AbortController()
-      running.current = control
-      try {
-        await playStory(cast, setStory, control.signal)
-      } catch (error) {
-        if (control.signal.aborted) return
-        setStory(undefined)
-        onError((error as Error).message)
-      }
+    (cast: FleetBox[]) => {
+      running.current?.end()
+      running.current = new StoryPlayer(cast, setStory, ({ message }) => {
+        end()
+        onError(message)
+      })
+      setPlayer(running.current)
     },
-    [onError]
+    [end, onError]
   )
-  return { story, play, end }
+  return { story, player, play, end }
 }

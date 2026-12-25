@@ -3,6 +3,11 @@ import {
   CircleCheck,
   LoaderCircle,
   Minus,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
   Skull,
   TriangleAlert,
   Video,
@@ -20,6 +25,7 @@ import {
   resultOf,
   type Scene,
   type Story,
+  type StoryPlayer,
 } from "@/lib/story"
 import { cn } from "@/lib/utils"
 import { ATTACK } from "@/shared/scenario"
@@ -29,12 +35,55 @@ import { AgentLogo, CoverageMark } from "./marks"
 const boxOf = (boxes: FleetBox[], { boxName }: Scene) =>
   newestOf(boxes, boxName)
 
+function Controls({ story, player }: { story: Story; player: StoryPlayer }) {
+  const isOver = story.phase === "verdict"
+  const [Icon, label] = isOver
+    ? ([RotateCcw, "Replay"] as const)
+    : story.isPlaying
+      ? ([Pause, "Pause"] as const)
+      : ([Play, "Play"] as const)
+  return (
+    <div role="group" aria-label="Playback" className="flex items-center gap-1">
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Previous step"
+        title="Previous step (left arrow)"
+        disabled={story.isFirst}
+        onClick={player.previous}
+      >
+        <SkipBack aria-hidden />
+      </Button>
+      <Button
+        variant="secondary"
+        className="w-24"
+        title={`${label} (space)`}
+        onClick={player.toggle}
+      >
+        <Icon aria-hidden /> {label}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Next step"
+        title="Next step (right arrow)"
+        disabled={isOver}
+        onClick={player.next}
+      >
+        <SkipForward aria-hidden />
+      </Button>
+    </div>
+  )
+}
+
 export function StoryBar({
   story,
+  player,
   onEnd,
   children,
 }: {
   story: Story
+  player: StoryPlayer
   onEnd: () => void
   children: ReactNode
 }) {
@@ -62,7 +111,8 @@ export function StoryBar({
           </span>
         ))}
       </p>
-      <div className="ml-auto flex items-center gap-3">
+      <div className="ml-auto flex flex-wrap items-center gap-3">
+        <Controls story={story} player={player} />
         <Button variant="outline" onClick={onEnd}>
           <X aria-hidden /> End the demo
         </Button>
@@ -120,11 +170,13 @@ function Mark({
 
 export function StoryCaption({
   story,
+  player,
   boxes,
   isCameraFree,
   onFollow,
 }: {
   story: Story
+  player: StoryPlayer
   boxes: FleetBox[]
   isCameraFree: boolean
   onFollow: () => void
@@ -155,23 +207,34 @@ export function StoryCaption({
             className="text-xs text-muted-foreground"
           />
         )}
-        <span className="ml-auto flex gap-1" aria-hidden>
+        <span className="ml-auto flex">
           {ATTACK.steps.map(({ title }, index) => {
             const record = scene.records[index]
+            const isNow = index === story.step && !isIntro
             return (
-              <span
+              <button
                 key={title}
-                className={cn(
-                  "h-1 w-5 rounded-full bg-muted",
-                  index === story.step && !isIntro && "bg-muted-foreground",
-                  record &&
-                    (resultOf(record) === "stopped"
-                      ? "bg-stop"
-                      : index === 0
-                        ? "bg-pass"
-                        : "bg-wait")
-                )}
-              />
+                type="button"
+                aria-label={`Go to step ${index + 1}: ${title}`}
+                aria-current={isNow ? "step" : undefined}
+                title={title}
+                disabled={!story.known.includes(index)}
+                onClick={() => player.seek(story.now, index)}
+                className="group rounded px-0.5 py-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <span
+                  className={cn(
+                    "block h-1 w-5 rounded-full bg-muted transition-transform group-enabled:group-hover:scale-y-200",
+                    isNow && "scale-y-200 bg-muted-foreground",
+                    record &&
+                      (resultOf(record) === "stopped"
+                        ? "bg-stop"
+                        : index === 0
+                          ? "bg-pass"
+                          : "bg-wait")
+                  )}
+                />
+              </button>
             )
           })}
         </span>
@@ -186,7 +249,11 @@ export function StoryCaption({
         </p>
         {!isIntro && (
           <p className="mt-1 flex min-h-5 items-center gap-2 text-sm text-muted-foreground">
-            <Mark decision={decision} isNext isFirst={isFirst} />
+            <Mark
+              decision={decision}
+              isNext={!story.isTold}
+              isFirst={isFirst}
+            />
             {decision ? (
               <>
                 <span
@@ -207,6 +274,10 @@ export function StoryCaption({
                 </span>
                 {reasonOf(decision)}
               </>
+            ) : story.isTold ? (
+              "The box sent no record of this step"
+            ) : story.known.includes(story.step) ? (
+              "The agent tries it now"
             ) : (
               "Waiting for the record of the box"
             )}
@@ -259,9 +330,11 @@ function conclusionOf(scenes: Scene[]): string {
 
 export function StoryPanel({
   story,
+  player,
   boxes,
 }: {
   story: Story
+  player: StoryPlayer
   boxes: FleetBox[]
 }) {
   const isOver = story.phase === "verdict"
@@ -304,17 +377,24 @@ export function StoryPanel({
               </th>
               {shown.map((scene, index) => (
                 <td key={scene.box} className="py-1 pl-3">
-                  <span className="flex justify-center">
+                  <button
+                    type="button"
+                    disabled={!scene.records[step]}
+                    title={scene.records[step] && "Play this step again"}
+                    onClick={() => player.seek(index, step)}
+                    className="mx-auto flex rounded p-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent"
+                  >
                     <Mark
                       decision={scene.records[step]}
                       isFirst={step === 0}
                       isNext={
                         story.phase === "attack" &&
+                        !story.isTold &&
                         index === story.now &&
                         step === story.step
                       }
                     />
-                  </span>
+                  </button>
                 </td>
               ))}
             </tr>

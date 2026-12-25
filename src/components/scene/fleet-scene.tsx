@@ -671,6 +671,9 @@ function Beam({ to }: { to: Vector3 }) {
   )
 }
 
+const BROWSE_PACE = 2.8
+const STORY_PACE = 1.6
+
 const HOME: Shot = {
   target: new Vector3(0, 3.3, -2.2),
   position: new Vector3(0, 10, 19.5),
@@ -711,6 +714,7 @@ function Camera({
     return wideShot([first, second].filter((place) => !!place))
   }, [attacked, phase, app, result, focus, first, second])
 
+  const pace = phase ? STORY_PACE : BROWSE_PACE
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const { camera } = useThree()
   const isFlying = useRef(false)
@@ -734,7 +738,7 @@ function Camera({
     const orbit = controls.current
     if (!orbit) return
     if (isFlying.current) {
-      const share = still ? 1 : 1 - Math.exp(-delta * 2.8)
+      const share = still ? 1 : 1 - Math.exp(-delta * pace)
       camera.position.lerp(goal.position, share)
       orbit.target.lerp(goal.target, share)
       if (

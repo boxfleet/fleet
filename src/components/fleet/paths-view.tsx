@@ -1,66 +1,140 @@
-import { Ban, Eye, EyeOff, Lock, LockOpen } from "lucide-react"
-import { Fragment } from "react"
+import { Ban, EyeOff } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { acceptsApp, acceptsBox, type Filter } from "@/lib/filter"
 import type { FleetBox } from "@/lib/fleet-model"
-import { appOf, type PathCell, type PathRow } from "@/lib/box-paths"
+import {
+  appOf,
+  groupOf,
+  needsAttention,
+  type PathCell,
+  type PathGroup,
+  type PathRow,
+} from "@/lib/box-paths"
 import { cn } from "@/lib/utils"
-import { UNSEEN_PATHS, type Goal, type PathState } from "@/shared/attack-paths"
+import { UNSEEN_PATHS, type PathVerdict } from "@/shared/attack-paths"
 import { TREND_MINUTES } from "@/shared/trend"
 import { FilterBar } from "./filter-bar"
 import {
   AgentLogo,
-  pathLabel,
   PathMark,
+  pathMarkOf,
   PredictedBadge,
   serviceById,
   ServiceLogo,
 } from "./marks"
 import { reasonOf } from "./path-detail"
 
-const GOALS: Record<Goal, string> = {
-  secrets: "Get secrets",
-  data: "Send data out",
-  supply_chain: "Reach other people",
-}
+const GROUPS: { id: PathGroup; title: string; about: string }[] = [
+  {
+    id: "attention",
+    title: "Needs attention",
+    about:
+      "Log-only mode lets through what the policy denies, or a rule lets the agent take secrets or publish a package.",
+  },
+  {
+    id: "allowed",
+    title: "Allowed for work",
+    about:
+      "A rule permits these, so they are not a problem by themselves. A hijacked agent can send data the same way, so block what no agent needs.",
+  },
+  {
+    id: "unknown",
+    title: "Unknown",
+    about: "The hub cannot read enough of the policy to tell.",
+  },
+  {
+    id: "stopped",
+    title: "Stopped",
+    about: "The policy of each box stops these.",
+  },
+]
 
-const FILL: Record<PathState, string> = {
-  open: "bg-stop text-background",
+const FILL: Record<PathVerdict, string> = {
+  exposed: "bg-stop text-background",
+  review: "bg-wait text-background",
+  allowed: "bg-muted text-foreground",
   stopped: "bg-good/15 text-good",
-  unknown: "border border-dashed border-wait text-wait",
+  unknown: "border border-dashed border-muted-foreground text-muted-foreground",
 }
 
-const openIn = (cells: PathCell[]) =>
-  cells.filter(({ state }) => state === "open")
+const MAX_WIDE_COLUMNS = 4
 
-function Cell({ cell }: { cell: PathCell }) {
-  const { box, state, prediction, inUse } = cell
-  const Icon =
-    state === "stopped"
-      ? Lock
-      : prediction?.cause === "log_only"
-        ? Eye
-        : LockOpen
-  const text = `${box.name}: ${pathLabel(state)}. ${reasonOf(cell)}.${inUse ? " The box uses this app." : ""}`
+const callsText = (calls: number) =>
+  calls === 0
+    ? "Not used"
+    : `${calls.toLocaleString()} ${calls === 1 ? "call" : "calls"}`
+
+function Cell({
+  cell,
+  hasApp,
+  isWide,
+}: {
+  cell: PathCell
+  hasApp: boolean
+  isWide: boolean
+}) {
+  const { box, verdict, calls } = cell
+  const { icon: Icon, label } = pathMarkOf(verdict)
+  const use =
+    hasApp && verdict === "allowed"
+      ? `${callsText(calls)} in the last ${TREND_MINUTES} minutes.`
+      : ""
   return (
     <span
       role="img"
-      aria-label={text}
-      title={text}
+      aria-label={`${box.name}: ${label}. ${reasonOf(cell)}. ${use}`}
+      title={`${reasonOf(cell)}. ${use}`}
       className={cn(
-        "relative grid size-7 place-items-center rounded-md text-xs font-semibold transition-colors duration-700",
-        FILL[state]
+        "relative flex h-7 items-center justify-center gap-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors duration-700",
+        isWide ? "min-w-28 px-2.5" : "w-7",
+        FILL[verdict]
       )}
     >
-      {state === "unknown" ? "?" : <Icon aria-hidden className="size-3.5" />}
-      {inUse && (
+      <Icon aria-hidden className="size-3.5" />
+      {isWide && label}
+      {calls > 0 && !isWide && (
         <span
           aria-hidden
           className="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-background bg-pass"
         />
       )}
     </span>
+  )
+}
+
+function Headline({ rows }: { rows: PathRow[] }) {
+  const count = (group: PathGroup) =>
+    rows.filter(({ cells }) => groupOf(cells) === group).length
+  const attention = count("attention")
+  const unknown = count("unknown")
+  const stopped = count("stopped")
+  const exposed = [
+    ...new Set(
+      rows.flatMap(({ cells }) =>
+        cells
+          .filter(({ verdict }) => verdict === "exposed")
+          .map(({ box }) => box.name)
+      )
+    ),
+  ]
+  return (
+    <div className="max-w-3xl space-y-1">
+      <h2 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-semibold">
+        {attention === 0
+          ? "No attack path needs attention"
+          : `${attention} ${attention === 1 ? "attack path needs" : "attack paths need"} attention`}{" "}
+        <PredictedBadge />
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        {exposed.length > 0 &&
+          `Log-only mode stops nothing on ${exposed.length > 3 ? `${exposed.length} boxes` : exposed.join(", ")}. `}
+        The policy allows {count("allowed")} for work
+        {stopped > 0 && ` and stops ${stopped}`}.
+        {unknown > 0 && ` The hub cannot tell for ${unknown}.`} The page reads
+        the policy that each box loaded. It does not try the paths.
+      </p>
+    </div>
   )
 }
 
@@ -82,104 +156,100 @@ export function PathsView({
   onPreview: (app: string) => void
 }) {
   const columns = boxes.filter((box) => acceptsBox(filter, box))
+  const isWide = columns.length <= MAX_WIDE_COLUMNS
   const shown = rows
     .filter(({ path }) => acceptsApp(filter, appOf(path)))
     .map((row) => ({
       ...row,
       cells: row.cells.filter(({ box }) => acceptsBox(filter, box)),
     }))
-  const openPaths = shown.filter(({ cells }) => openIn(cells).length > 0)
-  const onlyLogged = openPaths.filter(({ cells }) =>
-    openIn(cells).every(({ prediction }) => prediction?.cause === "log_only")
-  )
   return (
     <>
       <FilterBar filter={filter} boxes={boxes} onChange={onFilter}>
-        <Legend />
+        <Legend hasUseMark={!isWide} />
       </FilterBar>
       <div className="flex-1 space-y-8 overflow-auto px-4 pt-4 pb-8 sm:px-6">
-        <div className="max-w-3xl space-y-1">
-          <h2 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-semibold">
-            {openPaths.length} of {shown.length} attack paths are open on at
-            least one box <PredictedBadge />
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            If someone takes control of an agent, these are the ways to do harm.
-            The page reads the policy that each box loaded. It does not try the
-            paths.
-          </p>
-          {onlyLogged.length > 0 && (
-            <p className="text-sm">
-              Open only on boxes in log-only mode: {onlyLogged.length}
-            </p>
-          )}
-        </div>
         {columns.length === 0 || shown.length === 0 ? (
           <p className="py-10 text-center text-muted-foreground">
             Nothing matches this filter.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="border-separate border-spacing-0 text-sm">
-              <thead>
-                <tr>
-                  <th className="sticky left-0 z-10 bg-background" />
-                  {columns.map((box) => (
-                    <th
-                      key={box.run.runId}
-                      scope="col"
-                      className="px-1 pb-2 align-bottom font-normal"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onBox(box.run.runId)}
-                        className="mx-auto flex flex-col items-center gap-2 rounded text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          <>
+            <Headline rows={shown} />
+            <div className="overflow-x-auto">
+              <table className="border-separate border-spacing-0 text-sm">
+                <thead>
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-background" />
+                    {columns.map((box) => (
+                      <th
+                        key={box.run.runId}
+                        scope="col"
+                        className="px-1 pb-2 align-bottom font-normal"
                       >
-                        <span className="rotate-180 whitespace-nowrap [writing-mode:vertical-rl]">
-                          {box.name}
-                        </span>
-                        <AgentLogo agent={box.agent} className="size-4" />
-                      </button>
-                    </th>
-                  ))}
-                  <th
-                    scope="col"
-                    className="px-4 pb-2 text-left align-bottom text-xs font-normal whitespace-nowrap text-muted-foreground"
-                  >
-                    Boxes
-                  </th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {(Object.keys(GOALS) as Goal[]).map((goal) => {
-                  const members = shown.filter(({ path }) => path.goal === goal)
+                        <button
+                          type="button"
+                          onClick={() => onBox(box.run.runId)}
+                          className={cn(
+                            "mx-auto flex items-center gap-2 rounded text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                            !isWide && "flex-col"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "whitespace-nowrap",
+                              isWide
+                                ? "order-last"
+                                : "rotate-180 [writing-mode:vertical-rl]"
+                            )}
+                          >
+                            {box.name}
+                          </span>
+                          <AgentLogo agent={box.agent} className="size-4" />
+                        </button>
+                      </th>
+                    ))}
+                    <th />
+                    <th />
+                  </tr>
+                </thead>
+                {GROUPS.map(({ id, title, about }) => {
+                  const members = shown.filter(
+                    ({ cells }) => groupOf(cells) === id
+                  )
                   if (members.length === 0) return null
                   return (
-                    <Fragment key={goal}>
+                    <tbody key={id}>
                       <tr>
                         <th
-                          scope="colgroup"
+                          scope="rowgroup"
                           colSpan={columns.length + 3}
-                          className="pt-4 pb-1 text-left text-sm font-semibold"
+                          className="pt-6 pb-2 text-left font-normal"
                         >
-                          <span className="sticky left-0">{GOALS[goal]}</span>
+                          <span className="sticky left-0 block w-fit max-w-2xl">
+                            <span className="font-semibold">{title}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              {about}
+                            </span>
+                          </span>
                         </th>
                       </tr>
                       {members.map((row) => (
                         <Row
                           key={row.path.id}
                           row={row}
+                          group={id}
+                          isWide={isWide}
                           onPath={onPath}
                           onPreview={onPreview}
                         />
                       ))}
-                    </Fragment>
+                    </tbody>
                   )
                 })}
-              </tbody>
-            </table>
-          </div>
+              </table>
+            </div>
+          </>
         )}
         <section>
           <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -187,7 +257,7 @@ export function PathsView({
             Paths that the hub cannot see
           </h2>
           <p className="mb-3 text-sm text-muted-foreground">
-            Policy does not decide these, so a box without open paths is not
+            Policy does not decide these, so a box without a warning is not
             proven safe.
           </p>
           <ul className="grid gap-2 md:grid-cols-2">
@@ -204,16 +274,28 @@ export function PathsView({
   )
 }
 
+function summaryOf(group: PathGroup, cells: PathCell[]): string {
+  if (group === "attention") {
+    const count = cells.filter(({ verdict }) => needsAttention(verdict)).length
+    return `${count} of ${cells.length} ${cells.length === 1 ? "box" : "boxes"}`
+  }
+  if (group !== "allowed") return ""
+  return callsText(cells.reduce((sum, { calls }) => sum + calls, 0))
+}
+
 function Row({
   row: { path, cells, blockableApp: app },
+  group,
+  isWide,
   onPath,
   onPreview,
 }: {
   row: PathRow
+  group: PathGroup
+  isWide: boolean
   onPath: (id: string) => void
   onPreview: (app: string) => void
 }) {
-  const users = cells.filter(({ inUse }) => inUse).length
   return (
     <tr>
       <th
@@ -235,22 +317,15 @@ function Row({
       {cells.map((cell) => (
         <td key={cell.box.run.runId} className="px-1 py-1">
           <span className="flex justify-center">
-            <Cell cell={cell} />
+            <Cell cell={cell} hasApp={!!app} isWide={isWide} />
           </span>
         </td>
       ))}
-      <td className="px-4 whitespace-nowrap tabular-nums">
-        {cells.every(({ state }) => state === "unknown")
-          ? "Unknown"
-          : `${openIn(cells).length} open`}
-        {app && (
-          <span className="block text-xs text-muted-foreground">
-            {users === 0 ? "No box uses the app" : `${users} use the app`}
-          </span>
-        )}
+      <td className="px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+        {summaryOf(group, cells)}
       </td>
       <td>
-        {app && (
+        {app && group !== "stopped" && (
           <Button size="sm" variant="secondary" onClick={() => onPreview(app)}>
             <Ban aria-hidden /> Preview a block
           </Button>
@@ -260,17 +335,24 @@ function Row({
   )
 }
 
-const Legend = () => (
+const LEGEND: PathVerdict[] = [
+  "exposed",
+  "review",
+  "allowed",
+  "stopped",
+  "unknown",
+]
+
+const Legend = ({ hasUseMark }: { hasUseMark: boolean }) => (
   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-    <PathMark state="open" />
-    <span className="inline-flex items-center gap-1.5">
-      <Eye aria-hidden className="size-3.5 text-stop" /> Open, log only
-    </span>
-    <PathMark state="stopped" />
-    <PathMark state="unknown" />
-    <span className="inline-flex items-center gap-1.5">
-      <span aria-hidden className="size-2 rounded-full bg-pass" /> Used in the
-      last {TREND_MINUTES} min
-    </span>
+    {LEGEND.map((verdict) => (
+      <PathMark key={verdict} verdict={verdict} />
+    ))}
+    {hasUseMark && (
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden className="size-2 rounded-full bg-pass" /> Used in the
+        last {TREND_MINUTES} min
+      </span>
+    )}
   </div>
 )

@@ -116,9 +116,9 @@ it("lists the paths that an edit opens and closes", () => {
       after,
     ])
   ).toEqual([
-    ["upload-unknown-site", "stopped", "open"],
-    ["upload-dropbox", "open", "stopped"],
-    ["upload-pypi.org", "unknown", "stopped"],
+    ["upload-unknown-site", "stopped", "allowed"],
+    ["upload-dropbox", "allowed", "stopped"],
+    ["upload-pypi.org", "allowed", "stopped"],
   ])
 })
 
@@ -128,10 +128,10 @@ it("does not call a path closed when a wider rule still permits its site", () =>
   )
   const changed = comparePaths(base, everything)
   expect(changed.map(({ path, after }) => [path.id, after])).toEqual([
-    ["cloud-token", "open"],
-    ["upload-unknown-site", "open"],
-    ["upload-telegram", "open"],
-    ["upload-discord", "open"],
-    ["publish-npm", "open"],
+    ["cloud-token", "review"],
+    ["upload-unknown-site", "allowed"],
+    ["upload-telegram", "allowed"],
+    ["upload-discord", "allowed"],
+    ["publish-npm", "review"],
   ])
 })

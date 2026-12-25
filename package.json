@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n hub,sim,web -c magenta,yellow,cyan \"npm:hub\" \"npm:sim\" \"npm:web\"",
+    "dev": "concurrently -k -n hub,web -c magenta,cyan \"npm:hub\" \"npm:web\"",
+    "demo": "HUB_DATA=data/demo concurrently -k -n hub,sim,web -c magenta,yellow,cyan \"npm:hub\" \"npm:sim\" \"npm:web\"",
     "web": "vite",
     "hub": "tsx watch --clear-screen=false server/main.ts",
     "sim": "tsx watch --clear-screen=false server/sim/main.ts",
