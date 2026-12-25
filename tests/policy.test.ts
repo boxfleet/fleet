@@ -137,8 +137,21 @@ describe("parsing", () => {
       `permit (principal, action == Box::Action::"net:fly", resource);`,
       "unknown action `net:fly`",
     ],
+    [
+      `@id("both") permit (principal, action in [Box::Action::"net:connect", Box::Action::"http:request"], resource) when { context.input.host == "a.com" };`,
+      "the rule both reads the input, so its actions must be of one family",
+    ],
+    [
+      `permit (principal, action, resource) when { context.input.host == "a.com" };`,
+      "a rule without an @id reads the input",
+    ],
   ])("refuses %j", (text, reason) => {
     expect(() => parsePolicy(text)).toThrow(reason)
+  })
+
+  it("accepts two action families in a rule that does not read the input", () => {
+    const text = `permit (principal, action in [Box::Action::"net:connect", Box::Action::"http:request"], resource);`
+    expect(parsePolicy(text)).toHaveLength(1)
   })
 
   it("ignores rule words inside strings and comments", () => {

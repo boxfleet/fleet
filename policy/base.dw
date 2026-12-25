@@ -1,4 +1,4 @@
-// Fleet baseline. The hub appends one forbid rule for each host that the security team blocks.
+// Fleet baseline. The hub appends the hosts that the security team blocks or allows.
 
 @id("model_apis")
 permit (principal, action == Box::Action::"net:connect", resource)

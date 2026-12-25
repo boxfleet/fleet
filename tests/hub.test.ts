@@ -19,6 +19,7 @@ import { encodeProtobuf } from "../server/otlp.ts"
 import { digestOf, RevisionStore } from "../server/revisions.ts"
 import { evaluate, parsePolicy } from "../src/shared/dogwood.ts"
 import { renderPolicy } from "../src/shared/policy.ts"
+import { ATTACK } from "../src/shared/scenario.ts"
 
 const BASE = readFileSync(
   join(import.meta.dirname, "../policy/base.dw"),
@@ -196,6 +197,20 @@ describe("policy", () => {
     expect(store.current.text).toBe(renderPolicy(BASE, []))
   })
 
+  it("allows the exact host only, and stops when asked", async () => {
+    await post("/api/allow", { hosts: ["api.stripe.com"] })
+    const rules = parsePolicy(store.current.text)
+    const verdict = (action: string, host: string) =>
+      evaluate(rules, action, { host, method: "GET" }).verdict
+    expect([
+      verdict("net:connect", "api.stripe.com"),
+      verdict("http:request", "api.stripe.com"),
+      verdict("net:connect", "files.stripe.com"),
+    ]).toEqual(["permit", "permit", "deny"])
+    await post("/api/disallow", { hosts: ["api.stripe.com"] })
+    expect(store.current.text).toBe(renderPolicy(BASE, []))
+  })
+
   it("keeps its revisions after a restart", async () => {
     await post("/api/block", { hosts: ["slack.com"] })
     expect(new RevisionStore(directory, BASE).current).toEqual(store.current)
@@ -208,6 +223,20 @@ describe("policy", () => {
       expect(store.current.rev).toBe(1)
     }
   )
+})
+
+describe("the attack demo", () => {
+  it("runs only when the simulated fleet is there to play it", async () => {
+    expect((await post("/api/attack", {})).status).toBe(409)
+    fleet.register({
+      boxName: "sim-docs",
+      name: ATTACK.box,
+      group: "Docs",
+      agent: "claude-code",
+      simulated: true,
+    })
+    expect((await post("/api/attack", {})).status).toBe(202)
+  })
 })
 
 describe("callers", () => {

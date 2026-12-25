@@ -209,6 +209,7 @@ class Parser {
       this.fail("`permit` or `forbid`")
     this.at++
     const { actions, unread } = this.scope()
+    const start = this.at
     const conditions: Expression[] = unread
       ? [{ kind: "unknown", text: unread }]
       : []
@@ -218,6 +219,7 @@ class Parser {
       conditions.push(negated ? { kind: "not", part } : part)
     }
     const to = this.take(";").to
+    if (!unread) this.checkFamily(start, actions, notes.get("id"))
     return {
       id: notes.get("id") ?? `policy${index}`,
       description: notes.get("description"),
@@ -232,6 +234,25 @@ class Parser {
       from,
       to,
     }
+  }
+
+  /** Box v0.4.1 refuses a rule that reads the input unless its actions are of one family. */
+  private checkFamily(start: number, actions: string[], id?: string) {
+    const families = new Set(actions.map((action) => action.split(":")[0]))
+    if (families.size === 1) return
+    const read = this.tokens
+      .slice(start, this.at)
+      .find(
+        ({ text }, index, all) =>
+          text === "context" &&
+          all[index + 1]?.text === "." &&
+          all[index + 2]?.text === "input"
+      )
+    if (!read) return
+    throw new PolicyError(
+      `${id ? `the rule ${id}` : "a rule without an @id"} reads the input, so its actions must be of one family, such as net or http`,
+      read.from
+    )
   }
 
   /** The end of the group that opens at the current token. */

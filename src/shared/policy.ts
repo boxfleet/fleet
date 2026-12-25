@@ -17,10 +17,15 @@ when { context.input.host == "${host}" || context.input.host like "*.${host}" };
 
 /** Covers the exact host only, because an allowed domain would also open its unknown subdomains. */
 function allowRule(host: string): string {
-  return `@id("fleet_allow_${slug(host)}")
+  const permit = (id: string, action: string) => `@id("fleet_allow_${id}")
 @description("The security team allowed ${host} for every agent.")
-permit (principal, action in [Box::Action::"net:connect", Box::Action::"http:request"], resource)
+permit (principal, action == Box::Action::"${action}", resource)
 when { context.input.host == "${host}" };`
+  // Box refuses one rule that reads the input of two action families.
+  return [
+    permit(slug(host), "net:connect"),
+    permit(`${slug(host)}_requests`, "http:request"),
+  ].join("\n\n")
 }
 
 export function renderPolicy(
