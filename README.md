@@ -15,7 +15,7 @@ Open http://localhost:5188. `npm run dev` starts three processes:
 
 | Process | What it does |
 | --- | --- |
-| `hub` | Receives OTLP on `127.0.0.1:4318`, keeps the fleet state in memory, stores policy revisions in `data/` |
+| `hub` | Receives OTLP on `127.0.0.1:4318`, keeps the fleet state in memory, stores policy revisions and box status in `data/` |
 | `sim` | Twelve simulated boxes that send records in Box's format. The UI marks them as simulated |
 | `web` | The Vite dev server |
 
@@ -63,6 +63,10 @@ Point the box's policy at the current `.dw` file in `data/`. A box loads a new p
 
 "Enforced" rests on what the box reports. Newer Box code reports a SHA-256 of the policy. Box v0.4.1 reports
 only the file name, so the hub gives every revision a unique file name, and the UI shows which proof it has.
+
+A box reports its policy only when it starts. The hub therefore saves the status of real boxes in
+`data/status.json` every second, and a hub restart does not lose it. A restart does clear the recent decisions
+and the call counts per destination. The hub forgets a box after 24 hours without a record.
 
 ## Limits
 

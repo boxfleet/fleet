@@ -11,6 +11,8 @@ import type {
 } from "@/shared/types"
 
 const MAX_DECISIONS = 400
+/** Three missed heartbeats. A proxy can hold a stream open after the hub behind it is gone. */
+const STALE_AFTER_MS = 6_000
 
 export interface FleetView {
   connected: boolean
@@ -52,9 +54,16 @@ function merged<T>(into: Map<string, T>, items: T[], key: (item: T) => string) {
   return next
 }
 
-function connect() {
+let heardAt = 0
+
+function openStream() {
   const stream = new EventSource("/api/stream")
+  heardAt = Date.now()
+  stream.addEventListener("heartbeat", () => {
+    heardAt = Date.now()
+  })
   stream.addEventListener("snapshot", (event) => {
+    heardAt = Date.now()
     const snapshot: FleetSnapshot = JSON.parse(event.data)
     skew = snapshot.now - Date.now()
     update({
@@ -68,6 +77,7 @@ function connect() {
     })
   })
   stream.addEventListener("delta", (event) => {
+    heardAt = Date.now()
     const delta: FleetDelta = JSON.parse(event.data)
     skew = delta.now - Date.now()
     const runs = merged(view.runs, delta.runs, (run) => run.runId)
@@ -82,7 +92,17 @@ function connect() {
     decisionListeners.forEach((listener) => listener(delta.decisions))
   })
   stream.onerror = () => update({ connected: false })
-  const tick = setInterval(() => update({}), 1000)
+  return stream
+}
+
+function connect() {
+  let stream = openStream()
+  const tick = setInterval(() => {
+    if (Date.now() - heardAt < STALE_AFTER_MS) return update({})
+    stream.close()
+    update({ connected: false })
+    stream = openStream()
+  }, 1000)
   return () => {
     stream.close()
     clearInterval(tick)

@@ -7,7 +7,7 @@
     "dev": "concurrently -k -n hub,sim,web -c magenta,yellow,cyan \"npm:hub\" \"npm:sim\" \"npm:web\"",
     "web": "vite",
     "hub": "tsx watch --clear-screen=false server/main.ts",
-    "sim": "tsx server/sim/main.ts",
+    "sim": "tsx watch --clear-screen=false server/sim/main.ts",
     "test": "vitest run",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

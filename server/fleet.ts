@@ -9,6 +9,7 @@ import type {
   HostStat,
   Revision,
 } from "../src/shared/types.ts"
+import { SILENT_AFTER_MS } from "../src/shared/coverage.ts"
 import type { AttributeValue, Attributes, OtlpRecord } from "./otlp.ts"
 
 const MAX_RUNS = 2_000
@@ -16,6 +17,12 @@ const MAX_HOSTS = 500
 const MAX_DECISIONS = 400
 const MAX_SEEN = 20_000
 const ENDED_RUN_TTL_MS = 60_000
+const SILENT_RUN_TTL_MS = 24 * 60 * 60_000
+
+export type FleetStatus = Pick<FleetSnapshot, "runs" | "profiles">
+
+const hasEnded = (run: BoxRun) =>
+  run.phase === "stopped" || run.phase === "failed"
 
 const text = (value: AttributeValue | undefined): string | undefined =>
   typeof value === "string" ? value : undefined
@@ -124,9 +131,28 @@ export class Fleet {
     }
   }
 
+  /** What a restarted hub cannot learn again. The simulator reports its own boxes again. */
+  status(): FleetStatus {
+    const isReal = ({ boxName }: { boxName: string }) =>
+      !this.profiles.get(boxName)?.simulated
+    const runs = [...this.runs.values()].filter(
+      (run) => isReal(run) && !hasEnded(run)
+    )
+    const names = new Set(runs.map((run) => run.boxName))
+    return {
+      runs,
+      profiles: [...this.profiles.values()].filter((p) => names.has(p.boxName)),
+    }
+  }
+
+  restore({ runs, profiles }: FleetStatus) {
+    for (const run of runs) this.runs.set(run.runId, run)
+    for (const profile of profiles) this.profiles.set(profile.boxName, profile)
+  }
+
   /** Everything that changed since the last call, or `undefined` when nothing did. */
   takeDelta(): FleetDelta | undefined {
-    this.expireEndedRuns()
+    this.expireRuns()
     const delta: FleetDelta = {
       now: this.clock(),
       runs: [...this.changedRuns].flatMap((id) => this.runs.get(id) ?? []),
@@ -262,11 +288,20 @@ export class Fleet {
     }
   }
 
-  private expireEndedRuns() {
-    const cutoff = this.clock() - ENDED_RUN_TTL_MS
+  private expireRuns() {
+    const newest = new Map<string, number>()
+    for (const { boxName, startedAt } of this.runs.values()) {
+      newest.set(boxName, Math.max(startedAt, newest.get(boxName) ?? 0))
+    }
     for (const run of this.runs.values()) {
-      const ended = run.phase === "stopped" || run.phase === "failed"
-      if (ended && run.lastSeenAt < cutoff) {
+      const quietFor = this.clock() - run.lastSeenAt
+      // A hub that is down when a box stops never hears of it, so a later run is the evidence.
+      const replaced = run.startedAt < newest.get(run.boxName)!
+      if (
+        (hasEnded(run) && quietFor > ENDED_RUN_TTL_MS) ||
+        (replaced && quietFor > SILENT_AFTER_MS) ||
+        quietFor > SILENT_RUN_TTL_MS
+      ) {
         this.runs.delete(run.runId)
         this.removedRuns.add(run.runId)
       }

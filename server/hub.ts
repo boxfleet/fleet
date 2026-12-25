@@ -21,6 +21,7 @@ import type { RevisionStore } from "./revisions.ts"
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 const MAX_POLICY_BYTES = 256 * 1024
 const FLUSH_MS = 100
+const HEARTBEAT_MS = 2_000
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
 
 class HttpError extends Error {
@@ -158,6 +159,10 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
     }
   }, FLUSH_MS)
 
+  const heartbeat = setInterval(() => {
+    for (const stream of streams) stream.write("event: heartbeat\ndata: {}\n\n")
+  }, HEARTBEAT_MS)
+
   async function otlp(
     signal: Signal,
     request: IncomingMessage,
@@ -293,6 +298,9 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         })
     })
   })
-  server.on("close", () => clearInterval(flush))
+  server.on("close", () => {
+    clearInterval(flush)
+    clearInterval(heartbeat)
+  })
   return server
 }

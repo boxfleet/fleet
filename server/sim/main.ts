@@ -56,6 +56,11 @@ class Box {
     }
   }
 
+  /** Tells a restarted hub about this box, because the hub does not save simulated boxes. */
+  reportAgain(revision: Revision) {
+    this.install(revision)
+  }
+
   async reload(revision: Revision) {
     if (this.spec.quiet) return
     await sleep(this.spec.reloadMs)
@@ -232,7 +237,12 @@ for (;;) {
     const events = hubEvents()
     await register()
     console.log(`sim: ${boxes.length} simulated boxes report to ${HUB}`)
+    let reported = false
     for await (const event of events) {
+      if (!reported && current) {
+        for (const box of boxes) box.reportAgain(current)
+      }
+      reported = true
       const latest = event.revisions?.at(-1)
       if (latest && latest.digest !== current?.digest) follow(latest)
       else if (latest) current = latest
