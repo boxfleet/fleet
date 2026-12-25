@@ -147,6 +147,10 @@ export interface RuleHits {
   hits: number
 }
 
+export interface AttackEvent {
+  box: string
+}
+
 export interface FleetSnapshot {
   now: number
   runs: BoxRun[]

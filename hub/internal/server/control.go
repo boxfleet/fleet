@@ -13,8 +13,6 @@ import (
 const (
 	maxPolicy = 256 << 10
 	maxReason = 1000
-
-	attackedBox = "docs-writer"
 )
 
 func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
@@ -110,21 +108,36 @@ func (h *Hub) recordRefusal(w http.ResponseWriter, r *http.Request) error {
 	return send(w, http.StatusOK, map[string]int{"recorded": recorded})
 }
 
-// startAttack asks the simulator to play its attack. The script is in src/shared/scenario.ts.
+// startAttack asks the simulator or the runner that plays the box to attack it for the demo.
 func (h *Hub) startAttack(w http.ResponseWriter, r *http.Request) error {
-	if _, err := readJSON[struct{}](w, r, ""); err != nil {
+	const usage = "Send `box`, the name of a box."
+	body, err := readJSON[struct {
+		Box *string `json:"box"`
+	}](w, r, usage)
+	if err != nil {
 		return err
 	}
-	h.mu.Lock()
-	ready := h.fleet.Simulates(attackedBox)
-	if ready {
-		h.broadcastLocked("attack", struct{}{})
+	if body.Box == nil {
+		return badRequest(usage)
 	}
-	h.mu.Unlock()
-	if !ready {
-		return &httpError{http.StatusConflict, "The attack needs the simulated fleet."}
+	if !h.attack(*body.Box) {
+		return &httpError{http.StatusConflict, *body.Box +
+			" does not take part in the attack. Start it with the simulator or `npm run box`."}
 	}
 	return send(w, http.StatusAccepted, map[string]int64{"startedAt": fleet.Now()})
+}
+
+func (h *Hub) attack(box string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var players []*stream
+	for s := range h.streams {
+		if slices.Contains(s.plays, box) {
+			players = append(players, s)
+		}
+	}
+	h.sendLocked(slices.Values(players), "attack", map[string]string{"box": box})
+	return len(players) > 0
 }
 
 type change struct {

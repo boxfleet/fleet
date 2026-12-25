@@ -11,7 +11,11 @@ import {
   STEP_MS,
   type Act as PlainAct,
 } from "../../src/shared/scenario.ts"
-import type { FleetSnapshot, Revision } from "../../src/shared/types.ts"
+import type {
+  AttackEvent,
+  FleetSnapshot,
+  Revision,
+} from "../../src/shared/types.ts"
 import {
   ControlPlane,
   decisionRecord,
@@ -21,6 +25,7 @@ import {
   type ControlInput,
   type DecisionInput,
 } from "../box-records.ts"
+import { hubEvents } from "../hub-events.ts"
 import { encodeProtobuf, type Signal } from "../otlp.ts"
 import { ROSTER, type Act, type SimulatedBox } from "./roster.ts"
 
@@ -46,6 +51,9 @@ class Box {
   private rules: ReturnType<typeof parsePolicy> = []
   private batch: Batch = { policy: [], control: [] }
   private flipped = false
+  private isRunning = false
+  private attacks = 0
+  private isAttacked = false
 
   constructor(spec: SimulatedBox) {
     this.spec = spec
@@ -56,10 +64,11 @@ class Box {
     for (;;) {
       this.start(current())
       const end = Date.now() + (this.spec.lifetimeMs ?? Infinity)
-      while (Date.now() < end) {
+      while (Date.now() < end || this.isAttacked) {
         await sleep(between(500, 2600))
-        if (!this.spec.quiet) this.act(pick(this.spec.acts))
+        if (!this.spec.quiet && !this.isAttacked) this.act(pick(this.spec.acts))
       }
+      this.isRunning = false
       this.control({ operation: "box_stopped", subject: this.id })
       await sleep(4000)
     }
@@ -76,11 +85,17 @@ class Box {
     this.install(revision)
   }
 
+  /** A new attack takes the place of the one that still plays. */
   async attack() {
+    if (!this.isRunning || this.spec.quiet) return
+    const attack = ++this.attacks
+    this.isAttacked = true
     for (const { act } of ATTACK.steps) {
       this.act(act)
       await sleep(STEP_MS)
+      if (attack !== this.attacks) return
     }
+    this.isAttacked = false
   }
 
   async export() {
@@ -101,6 +116,7 @@ class Box {
     this.control({ operation: "box_started", subject: this.id })
     this.install(revision)
     this.control({ operation: "workload_started", subject: this.id })
+    this.isRunning = true
   }
 
   private install(revision: Revision) {
@@ -203,25 +219,6 @@ async function post(signal: Signal, request: object) {
   if (!response.ok) throw new Error(`hub answered ${response.status}`)
 }
 
-async function* hubEvents(): AsyncGenerator<Partial<FleetSnapshot> | "attack"> {
-  const response = await fetch(`${HUB}/api/stream`)
-  if (!response.ok || !response.body)
-    throw new Error(`hub answered ${response.status}`)
-  let buffer = ""
-  for await (const chunk of response.body.pipeThrough(
-    new TextDecoderStream()
-  )) {
-    buffer += chunk
-    const events = buffer.split("\n\n")
-    buffer = events.pop() ?? ""
-    for (const event of events) {
-      if (event.startsWith("event: attack")) yield "attack"
-      const data = event.split("\n").find((line) => line.startsWith("data: "))
-      if (data) yield JSON.parse(data.slice(6))
-    }
-  }
-}
-
 const register = () =>
   fetch(`${HUB}/api/profiles`, {
     method: "POST",
@@ -255,20 +252,25 @@ function follow(revision: Revision) {
 
 for (;;) {
   try {
-    const events = hubEvents()
+    const events = hubEvents(
+      HUB,
+      ROSTER.map(({ name }) => name)
+    )
     await register()
     console.log(`sim: ${boxes.length} simulated boxes report to ${HUB}`)
     let reported = false
-    for await (const event of events) {
-      if (event === "attack") {
-        void boxes[ROSTER.findIndex(({ name }) => name === ATTACK.box)].attack()
+    for await (const { name, data } of events) {
+      if (name === "attack") {
+        const { box } = data as AttackEvent
+        void boxes[ROSTER.findIndex((spec) => spec.name === box)]?.attack()
         continue
       }
+      if (name !== "snapshot" && name !== "delta") continue
       if (!reported && current) {
         for (const box of boxes) box.reportAgain(current)
       }
       reported = true
-      const latest = event.revisions?.at(-1)
+      const latest = (data as Partial<FleetSnapshot>).revisions?.at(-1)
       if (latest && latest.digest !== current?.digest) follow(latest)
       else if (latest) current = latest
     }

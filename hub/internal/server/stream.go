@@ -3,8 +3,11 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"log"
+	"maps"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -15,6 +18,8 @@ const (
 
 type stream struct {
 	events chan []byte
+	// plays names the boxes that the reader can attack for the demo.
+	plays []string
 }
 
 func eventOf(name string, data any) ([]byte, error) {
@@ -27,6 +32,9 @@ func eventOf(name string, data any) ([]byte, error) {
 
 func (h *Hub) stream(w http.ResponseWriter, r *http.Request) error {
 	s := &stream{events: make(chan []byte, streamBacklog)}
+	if query := r.URL.Query(); query.Has("plays") {
+		s.plays = strings.Split(query.Get("plays"), ",")
+	}
 
 	h.mu.Lock()
 	// A change that is still waiting is in the snapshot too, so the older streams get it first.
@@ -74,23 +82,23 @@ func (h *Hub) flush() {
 func (h *Hub) flushLocked() {
 	delta, changed := h.fleet.TakeDelta()
 	if changed {
-		h.broadcastLocked("delta", delta)
+		h.sendLocked(maps.Keys(h.streams), "delta", delta)
 	}
 }
 
 func (h *Hub) beat() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.broadcastLocked("heartbeat", struct{}{})
+	h.sendLocked(maps.Keys(h.streams), "heartbeat", struct{}{})
 }
 
-func (h *Hub) broadcastLocked(name string, data any) {
+func (h *Hub) sendLocked(to iter.Seq[*stream], name string, data any) {
 	event, err := eventOf(name, data)
 	if err != nil {
 		log.Printf("cannot send a %s: %v", name, err)
 		return
 	}
-	for s := range h.streams {
+	for s := range to {
 		select {
 		case s.events <- event:
 		default:

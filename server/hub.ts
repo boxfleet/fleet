@@ -7,9 +7,13 @@ import {
 import { gunzipSync } from "node:zlib"
 
 import { isBlockableHost } from "../src/shared/policy.ts"
-import { ATTACK } from "../src/shared/scenario.ts"
 import { AGENTS } from "../src/shared/services.ts"
-import type { AgentKind, BoxProfile, Revision } from "../src/shared/types.ts"
+import type {
+  AgentKind,
+  AttackEvent,
+  BoxProfile,
+  Revision,
+} from "../src/shared/types.ts"
 import type { Fleet } from "./fleet.ts"
 import {
   decodeJson,
@@ -148,20 +152,22 @@ function send(response: ServerResponse, status: number, body: unknown) {
 
 export function createHub(fleet: Fleet, store: RevisionStore): Server {
   for (const revision of store.revisions) fleet.publish(revision)
-  const streams = new Set<ServerResponse>()
+  /** Each open stream, with the names of the boxes that its reader can attack for the demo. */
+  const streams = new Map<ServerResponse, string[]>()
 
   const flush = setInterval(() => {
     const delta = fleet.takeDelta()
     if (!delta) return
     const event = `event: delta\ndata: ${JSON.stringify(delta)}\n\n`
-    for (const stream of streams) {
+    for (const stream of streams.keys()) {
       if (stream.writableNeedDrain) stream.destroy()
       else stream.write(event)
     }
   }, FLUSH_MS)
 
   const heartbeat = setInterval(() => {
-    for (const stream of streams) stream.write("event: heartbeat\ndata: {}\n\n")
+    for (const stream of streams.keys())
+      stream.write("event: heartbeat\ndata: {}\n\n")
   }, HEARTBEAT_MS)
 
   async function otlp(
@@ -201,6 +207,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
 
   async function api(
     route: string,
+    query: URLSearchParams,
     request: IncomingMessage,
     response: ServerResponse
   ) {
@@ -215,7 +222,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         response.write(
           `event: snapshot\ndata: ${JSON.stringify(fleet.snapshot())}\n\n`
         )
-        streams.add(response)
+        streams.set(response, query.get("plays")?.split(",") ?? [])
         response.on("close", () => streams.delete(response))
         return
       case "GET /api/fleet":
@@ -272,16 +279,19 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         )
       }
       case "POST /api/attack": {
-        await readJson(request)
-        const ready = fleet
-          .snapshot()
-          .profiles.some(
-            ({ name, simulated }) => simulated && name === ATTACK.box
+        const { box } = await readJson(request)
+        if (typeof box !== "string")
+          throw new HttpError(400, "Send `box`, the name of a box.")
+        const players = [...streams].filter(([, boxes]) => boxes.includes(box))
+        if (players.length === 0) {
+          throw new HttpError(
+            409,
+            `${box} does not take part in the attack. Start it with the simulator or \`npm run box\`.`
           )
-        if (!ready)
-          throw new HttpError(409, "The attack needs the simulated fleet.")
-        for (const stream of streams)
-          stream.write("event: attack\ndata: {}\n\n")
+        }
+        const event: AttackEvent = { box }
+        for (const [stream] of players)
+          stream.write(`event: attack\ndata: ${JSON.stringify(event)}\n\n`)
         return send(response, 202, { startedAt: Date.now() })
       }
       case "POST /api/policy": {
@@ -305,7 +315,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
-    const { pathname } = new URL(request.url ?? "/", "http://hub")
+    const { pathname, searchParams } = new URL(request.url ?? "/", "http://hub")
     const route = `${request.method} ${pathname}`
     switch (route) {
       case "POST /v1/logs":
@@ -318,7 +328,7 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         response.end()
         return
       default:
-        return api(route, request, response)
+        return api(route, searchParams, request, response)
     }
   }
 
