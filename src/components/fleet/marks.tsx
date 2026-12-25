@@ -9,7 +9,8 @@ import {
   CircleHelp,
   Globe,
   Lock,
-  LockOpen,
+  Check,
+  TriangleAlert,
   ShieldX,
   Terminal,
   Waypoints,
@@ -18,7 +19,7 @@ import {
 
 import { cn } from "@/lib/utils"
 import { COVERAGE_LABEL, LOCAL_ID } from "@/lib/fleet-model"
-import type { PathState } from "@/shared/attack-paths"
+import type { PathVerdict } from "@/shared/attack-paths"
 import type { Coverage } from "@/shared/coverage"
 import { AGENTS, SERVICES, type Service } from "@/shared/services"
 import type { AgentKind, Decision } from "@/shared/types"
@@ -161,24 +162,30 @@ export function VerdictMark({
 }
 
 const PATH_MARK: Record<
-  PathState,
+  PathVerdict,
   { icon: LucideIcon; tone: string; label: string }
 > = {
-  open: { icon: LockOpen, tone: "text-stop", label: "Open" },
+  exposed: { icon: Eye, tone: "text-stop", label: "Not stopped" },
+  review: { icon: TriangleAlert, tone: "text-wait", label: "Check this" },
+  allowed: { icon: Check, tone: "text-pass", label: "Allowed" },
   stopped: { icon: Lock, tone: "text-good", label: "Stopped" },
-  unknown: { icon: CircleHelp, tone: "text-wait", label: "Unknown" },
+  unknown: {
+    icon: CircleHelp,
+    tone: "text-muted-foreground",
+    label: "Unknown",
+  },
 }
 
-export const pathLabel = (state: PathState) => PATH_MARK[state].label
+export const pathMarkOf = (verdict: PathVerdict) => PATH_MARK[verdict]
 
 export function PathMark({
-  state,
+  verdict,
   className,
 }: {
-  state: PathState
+  verdict: PathVerdict
   className?: string
 }) {
-  const { icon: Icon, tone, label } = PATH_MARK[state]
+  const { icon: Icon, tone, label } = PATH_MARK[verdict]
   return (
     <span
       className={cn(

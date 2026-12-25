@@ -4,8 +4,9 @@ import {
   predict,
   unionOf,
   UNKNOWN_SITE,
+  verdictOf,
   type AttackPath,
-  type PathState,
+  type PathVerdict,
   type Prediction,
 } from "@/shared/attack-paths"
 import { evidenceOf } from "@/shared/coverage"
@@ -60,12 +61,16 @@ export function pathsOf(
 export const appOf = ({ acts: [act] }: AttackPath): string =>
   act.kind === "http" ? serviceOf(act.host).id : LOCAL_ID
 
+export const needsAttention = (verdict: PathVerdict) =>
+  verdict === "exposed" || verdict === "review"
+
 export interface PathCell {
   box: FleetBox
-  state: PathState
+  verdict: PathVerdict
   prediction?: Prediction
   reason?: string
-  inUse: boolean
+  /** Recent permitted calls from the box to the app of this path. */
+  calls: number
 }
 
 export interface PathRow {
@@ -99,10 +104,8 @@ export function matrixOf(
   const current = revisions.at(-1)
   const currentRules = current && rulesOf(current)
   const afterRollout = currentRules && predict(currentRules, "enforce", paths)
-  const inUse = new Set(
-    flows
-      .filter(({ permits }) => permits > 0)
-      .map(({ box, app }) => `${box.run.boxName} ${app}`)
+  const callsOf = new Map(
+    flows.map(({ box, app, permits }) => [`${box.run.boxName} ${app}`, permits])
   )
   return paths.map((path, index) => {
     const app = appOf(path)
@@ -110,18 +113,31 @@ export function matrixOf(
       const found = loaded[column]
       const shared = {
         box,
-        inUse: app !== LOCAL_ID && inUse.has(`${box.run.boxName} ${app}`),
+        calls:
+          app === LOCAL_ID
+            ? 0
+            : (callsOf.get(`${box.run.boxName} ${app}`) ?? 0),
       }
       if ("reason" in found)
-        return { ...shared, state: "unknown", reason: found.reason }
+        return { ...shared, verdict: "unknown", reason: found.reason }
       const prediction = results.get(found.rules)![found.enforcement][index]
-      return { ...shared, state: prediction.state, prediction }
+      return { ...shared, verdict: verdictOf(prediction), prediction }
     })
     const canBlock =
       app !== LOCAL_ID &&
       path.id !== UNKNOWN_SITE &&
-      afterRollout?.[index].state === "open" &&
+      afterRollout !== undefined &&
+      ["allowed", "review"].includes(verdictOf(afterRollout[index])) &&
       domainsOf(app).every(isBlockableHost)
     return { path, cells, blockableApp: canBlock ? app : undefined }
   })
+}
+
+export type PathGroup = "attention" | "allowed" | "unknown" | "stopped"
+
+export function groupOf(cells: PathCell[]): PathGroup {
+  const verdicts = cells.map(({ verdict }) => verdict)
+  if (verdicts.some(needsAttention)) return "attention"
+  if (verdicts.includes("allowed")) return "allowed"
+  return verdicts.includes("unknown") ? "unknown" : "stopped"
 }

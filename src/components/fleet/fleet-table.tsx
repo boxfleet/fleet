@@ -7,8 +7,9 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ageOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
-import { pathsOf } from "@/lib/box-paths"
+import { needsAttention, pathsOf } from "@/lib/box-paths"
 import type { FleetView } from "@/lib/fleet-store"
+import { verdictOf } from "@/shared/attack-paths"
 import { evidenceOf } from "@/shared/coverage"
 import { AGENTS } from "@/shared/services"
 import { AgentLogo, CoverageMark } from "./marks"
@@ -36,7 +37,9 @@ export function FleetTable({
             <TableHead>Status</TableHead>
             <TableHead>Loaded policy</TableHead>
             <TableHead>Proof</TableHead>
-            <TableHead className="text-right">Open paths, predicted</TableHead>
+            <TableHead className="text-right">
+              Paths to check, predicted
+            </TableHead>
             <TableHead className="text-right">Permitted</TableHead>
             <TableHead className="text-right">Denied</TableHead>
             <TableHead className="text-right">Last record</TableHead>
@@ -74,7 +77,7 @@ export function FleetTable({
                 <TableCell className="text-right tabular-nums">
                   {"reason" in paths
                     ? "Unknown"
-                    : paths.predictions.filter(({ state }) => state === "open")
+                    : paths.predictions.map(verdictOf).filter(needsAttention)
                         .length}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">

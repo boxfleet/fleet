@@ -6,8 +6,20 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { appOf, pathsOf, type PathCell, type PathRow } from "@/lib/box-paths"
-import type { PathCause, PathState } from "@/shared/attack-paths"
+import {
+  appOf,
+  groupOf,
+  pathsOf,
+  type PathCell,
+  type PathGroup,
+  type PathRow,
+} from "@/lib/box-paths"
+import {
+  UNKNOWN_SITE,
+  verdictOf,
+  type PathCause,
+  type PathVerdict,
+} from "@/shared/attack-paths"
 import type { Rule } from "@/shared/dogwood"
 import type { Act } from "@/shared/scenario"
 import type { BoxRun, Revision } from "@/shared/types"
@@ -21,7 +33,7 @@ import {
 
 const CAUSES: Record<PathCause, string> = {
   permitted: "A rule permits it",
-  log_only: "Log-only mode lets it through",
+  log_only: "The policy denies it, but log-only mode lets it through",
   forbidden: "A rule forbids it",
   no_match: "No rule permits it",
   unread_rule: "This page cannot read a rule that can change the result",
@@ -29,11 +41,27 @@ const CAUSES: Record<PathCause, string> = {
     "The policy permits it, but the site may not keep the data",
 }
 
-export const reasonOf = ({
+export function reasonOf({
   prediction,
   reason,
-}: Pick<PathCell, "prediction" | "reason">) =>
-  reason ?? CAUSES[prediction?.cause ?? "no_match"]
+}: Pick<PathCell, "prediction" | "reason">): string {
+  if (reason) return reason
+  if (
+    prediction?.path.id === UNKNOWN_SITE &&
+    verdictOf(prediction) === "allowed"
+  )
+    return "The policy permits sites that it does not name, which suits an agent that browses the web"
+  return CAUSES[prediction?.cause ?? "no_match"]
+}
+
+const ADVICE: Record<PathGroup, string> = {
+  attention:
+    "At least one box lets this happen. Turn on enforcement for a log-only box, or make sure that the agent needs this access.",
+  allowed:
+    "A rule permits this, so it is not a problem by itself. If someone takes control of the agent, data can leave the same way. Block it if the agent does not need it.",
+  unknown: "The hub cannot tell whether a box stops this.",
+  stopped: "The policy of each box stops this.",
+}
 
 function actText(act: Act): string {
   if (act.kind === "http") return `${act.method} ${act.host}${act.path}`
@@ -68,6 +96,7 @@ export function PathDetail({
       <div className="space-y-6 overflow-y-auto px-4 pb-6">
         <div className="space-y-2 rounded-lg border p-4">
           <PredictedBadge />
+          <p className="text-sm">{ADVICE[groupOf(cells)]}</p>
           <p className="text-sm text-muted-foreground">
             This page read the policy that each box loaded. It did not try this
             path. A setting outside the policy can still stop it.
@@ -115,7 +144,7 @@ export function PathDetail({
                       {reasonOf(cell)}
                     </span>
                   </span>
-                  <PathMark state={cell.state} className="text-xs" />
+                  <PathMark verdict={cell.verdict} className="text-xs" />
                 </button>
               </li>
             ))}
@@ -126,7 +155,13 @@ export function PathDetail({
   )
 }
 
-const ORDER: PathState[] = ["open", "unknown", "stopped"]
+const ORDER: PathVerdict[] = [
+  "exposed",
+  "review",
+  "allowed",
+  "unknown",
+  "stopped",
+]
 
 export function BoxPathList({
   run,
@@ -149,8 +184,8 @@ export function BoxPathList({
         </p>
       ) : (
         <ul className="divide-y rounded-lg border">
-          {ORDER.flatMap((state) =>
-            paths.predictions.filter((found) => found.state === state)
+          {ORDER.flatMap((verdict) =>
+            paths.predictions.filter((found) => verdictOf(found) === verdict)
           ).map((prediction) => (
             <li key={prediction.path.id}>
               <button
@@ -168,7 +203,7 @@ export function BoxPathList({
                     {reasonOf({ prediction })}
                   </span>
                 </span>
-                <PathMark state={prediction.state} className="text-xs" />
+                <PathMark verdict={verdictOf(prediction)} className="text-xs" />
               </button>
             </li>
           ))}

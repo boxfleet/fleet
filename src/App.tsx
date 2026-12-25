@@ -46,7 +46,7 @@ export default function App() {
   const [preview, setPreview] = useState<string>()
   const [rule, setRule] = useState<string>()
   const [isCameraFree, setCameraFree] = useState(false)
-  const { story, play, end } = useStory(toast.error)
+  const { story, player, play, end } = useStory(toast.error)
 
   const boxes = useMemo(() => boxesOf(view), [view])
   const flows = useMemo(() => flowsOf(view, boxes), [view, boxes])
@@ -81,19 +81,28 @@ export default function App() {
     go({ tab: "policy" })
   }
 
-  const isPlaying = !!story
   useEffect(() => {
-    if (!isPlaying) return
-    const release = (event: KeyboardEvent) =>
-      event.key === "Escape" && setCameraFree(true)
-    window.addEventListener("keydown", release)
-    return () => window.removeEventListener("keydown", release)
-  }, [isPlaying])
+    if (!player) return
+    const control = (event: KeyboardEvent) => {
+      if (event.key === "Escape") return setCameraFree(true)
+      const isOnControl =
+        event.target instanceof Element &&
+        event.target.closest("button, a, input, textarea, [role=dialog]")
+      if (isOnControl || event.defaultPrevented) return
+      if (event.key === " ") player.toggle()
+      else if (event.key === "ArrowRight") player.next()
+      else if (event.key === "ArrowLeft") player.previous()
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener("keydown", control)
+    return () => window.removeEventListener("keydown", control)
+  }, [player])
 
   function attack(box: FleetBox) {
     setPreview(undefined)
     setCameraFree(false)
-    void play(castOf(boxes, box))
+    play(castOf(boxes, box))
   }
 
   const filter = useMemo(
@@ -208,8 +217,8 @@ export default function App() {
             value="live"
             className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
           >
-            {story ? (
-              <StoryBar story={story} onEnd={end}>
+            {story && player ? (
+              <StoryBar story={story} player={player} onEnd={end}>
                 {viewToggle}
               </StoryBar>
             ) : preview ? (
@@ -278,16 +287,23 @@ export default function App() {
             >
               <AnimatePresence mode="wait">
                 {story &&
+                  player &&
                   (scene && isTelling ? (
                     <StoryCaption
                       key="caption"
                       story={story}
+                      player={player}
                       boxes={boxes}
                       isCameraFree={isCameraFree}
                       onFollow={() => setCameraFree(false)}
                     />
                   ) : (
-                    <StoryPanel key="panel" story={story} boxes={boxes} />
+                    <StoryPanel
+                      key="panel"
+                      story={story}
+                      player={player}
+                      boxes={boxes}
+                    />
                   ))}
               </AnimatePresence>
             </div>
@@ -358,7 +374,9 @@ function Empty({ connected }: { connected: boolean }) {
         {connected && (
           <>
             <p className="text-muted-foreground">
-              Add this table to a box.toml file, then start the box.
+              Run <code className="font-mono text-sm">npm run box</code> to
+              start a real box on this machine. Or add this table to the
+              box.toml file of your own box, then start it.
             </p>
             <pre className="rounded-lg border bg-card p-4 font-mono text-sm">{`[telemetry.fleet]
 kind        = "otlp"
