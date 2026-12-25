@@ -1,33 +1,124 @@
-import { useMemo, useState } from "react"
+import { Box, Map as MapIcon, Skull } from "lucide-react"
+import { AnimatePresence } from "motion/react"
+import { lazy, Suspense, useMemo, useState } from "react"
+import { toast } from "sonner"
 
+import { AttackPanel } from "@/components/fleet/attack-panel"
+import { BlockPreview } from "@/components/fleet/block-preview"
+import { BlockedView } from "@/components/fleet/blocked-view"
 import { CoverageBar } from "@/components/fleet/coverage-bar"
-import { DenialStrip } from "@/components/fleet/denial-strip"
 import { DetailSheet, type Selection } from "@/components/fleet/detail-sheet"
+import { FilterBar } from "@/components/fleet/filter-bar"
 import { FleetTable } from "@/components/fleet/fleet-table"
 import { LiveMap } from "@/components/fleet/live-map"
 import { PolicyView } from "@/components/fleet/policy-view"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import {
+  accepts,
+  NO_FILTER,
+  toggled,
+  usePlace,
+  type Filter,
+  type Tab,
+} from "@/lib/filter"
 import { boxesOf, desiredOf } from "@/lib/fleet-model"
-import { useFleet } from "@/lib/fleet-store"
+import { startAttack, useFleet } from "@/lib/fleet-store"
+import { flowsOf } from "@/lib/flows"
+import { ATTACK } from "@/shared/scenario"
+import { TREND_MINUTES, totalAt } from "@/shared/trend"
+
+const FleetScene = lazy(() => import("@/components/scene/fleet-scene"))
 
 export default function App() {
   const view = useFleet()
+  const [{ tab, scene, filter }, go] = usePlace()
   const [selection, setSelection] = useState<Selection>()
+  const [slots, setSlots] = useState<string[]>([])
+  const [preview, setPreview] = useState<string>()
+  const [rule, setRule] = useState<string>()
+  const [attack, setAttack] = useState<{ run: number; before: Filter }>()
+
   const boxes = useMemo(() => boxesOf(view), [view])
+  const flows = useMemo(() => flowsOf(view, boxes), [view, boxes])
   const live = boxes.filter((box) => box.coverage !== "ended")
   const simulated = live.filter((box) => box.simulated).length
+  const recentlyBlocked = [...view.denials.values()].filter(
+    ({ trend }) => totalAt(trend, view.now) > 0
+  ).length
+
+  const setFilter = (next: Filter) => go({ filter: next })
   const openBox = (runId: string) => setSelection({ kind: "box", runId })
+  const openApp = (id: string) => setSelection({ kind: "destination", id })
+  const showRule = (id: string) => {
+    setSelection(undefined)
+    setRule(id)
+    go({ tab: "policy" })
+  }
+
+  async function play() {
+    try {
+      await startAttack()
+      setPreview(undefined)
+      setAttack({ run: Date.now(), before: attack?.before ?? filter })
+      setFilter({ ...NO_FILTER, boxes: [ATTACK.box] })
+    } catch (error) {
+      toast.error((error as Error).message)
+    }
+  }
+
+  function endAttack() {
+    if (attack) setFilter(attack.before)
+    setAttack(undefined)
+  }
+
+  const matched = flows.filter(({ box, app, denies }) =>
+    accepts(filter, { ...box, app, denied: denies > 0 })
+  )
+  const denied = matched.reduce((sum, { denies }) => sum + denies, 0)
+  const calls = matched.reduce((sum, { permits }) => sum + permits, denied)
+
+  const map = {
+    view,
+    boxes,
+    flows,
+    desired: desiredOf(view),
+    filter,
+    preview,
+    onFocusBox: (name: string) =>
+      setFilter({ ...filter, boxes: toggled(filter.boxes, name) }),
+    onFocusApp: (id: string) =>
+      setFilter({ ...filter, apps: toggled(filter.apps, id) }),
+    onBox: openBox,
+    onDestination: openApp,
+  }
 
   return (
     <Tabs
-      defaultValue="live"
+      value={tab}
+      onValueChange={(next) => {
+        setRule(undefined)
+        go({ tab: next as Tab })
+      }}
       className="flex min-h-dvh flex-col gap-0 lg:h-dvh"
     >
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-3 sm:px-6">
         <h1 className="text-lg font-semibold wide">Strands Fleet</h1>
         <TabsList>
           <TabsTrigger value="live">Live</TabsTrigger>
+          <TabsTrigger value="blocked">
+            Blocked
+            {recentlyBlocked > 0 && (
+              <span
+                className="rounded bg-stop/15 px-1.5 text-xs text-stop tabular-nums"
+                title={`${recentlyBlocked} kinds of blocked action in the last ${TREND_MINUTES} minutes`}
+              >
+                {recentlyBlocked}
+              </span>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="fleet">Fleet</TabsTrigger>
           <TabsTrigger value="policy">Policy</TabsTrigger>
         </TabsList>
@@ -52,30 +143,111 @@ export default function App() {
         <>
           <TabsContent
             value="live"
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+            className="relative flex min-h-0 flex-1 flex-col overflow-y-auto"
           >
-            <LiveMap
+            {preview ? (
+              <BlockPreview
+                key={preview}
+                app={preview}
+                flows={flows}
+                onClose={() => setPreview(undefined)}
+              />
+            ) : (
+              <FilterBar
+                filter={filter}
+                boxes={live}
+                onChange={setFilter}
+                canShowDeniedOnly
+              >
+                <p className="text-sm whitespace-nowrap text-muted-foreground tabular-nums max-md:hidden">
+                  {filter.deniedOnly
+                    ? `${denied.toLocaleString()} denied`
+                    : `${calls.toLocaleString()} calls, ${denied.toLocaleString()} denied`}{" "}
+                  in {TREND_MINUTES} min
+                </p>
+                {simulated > 0 && (
+                  <Button variant="outline" onClick={play} disabled={!!attack}>
+                    <Skull aria-hidden /> Simulate an attack
+                  </Button>
+                )}
+                <ToggleGroup
+                  aria-label="View"
+                  variant="outline"
+                  spacing={0}
+                  value={[scene ? "3d" : "map"]}
+                  onValueChange={([value]) =>
+                    value && go({ scene: value === "3d" })
+                  }
+                >
+                  <ToggleGroupItem value="map">
+                    <MapIcon aria-hidden /> Map
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="3d">
+                    <Box aria-hidden /> 3D
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </FilterBar>
+            )}
+            {scene ? (
+              <Suspense
+                fallback={
+                  <p className="grid flex-1 place-items-center text-muted-foreground">
+                    Loading the 3D view
+                  </p>
+                }
+              >
+                <FleetScene {...map} />
+              </Suspense>
+            ) : (
+              <LiveMap
+                {...map}
+                slots={slots}
+                onSlots={setSlots}
+                onDecision={(decision) =>
+                  setSelection({ kind: "decision", decision })
+                }
+              />
+            )}
+            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 *:pointer-events-auto">
+              <AnimatePresence>
+                {attack && (
+                  <AttackPanel
+                    key={attack.run}
+                    run={attack.run}
+                    boxName={
+                      [...view.profiles.values()].find(
+                        ({ name }) => name === ATTACK.box
+                      )?.boxName
+                    }
+                    onClose={endAttack}
+                  />
+                )}
+              </AnimatePresence>
+            </div>
+          </TabsContent>
+          <TabsContent value="blocked" className="flex min-h-0 flex-1 flex-col">
+            <BlockedView
               view={view}
-              boxes={boxes}
-              desired={desiredOf(view)}
-              onBox={openBox}
-              onDestination={(id) => setSelection({ kind: "destination", id })}
+              boxes={live}
+              filter={filter}
+              onFilter={setFilter}
               onDecision={(decision) =>
                 setSelection({ kind: "decision", decision })
               }
-            />
-            <DenialStrip
-              view={view}
-              onDecision={(decision) =>
-                setSelection({ kind: "decision", decision })
-              }
+              onApp={openApp}
+              onRule={showRule}
             />
           </TabsContent>
           <TabsContent value="fleet" className="flex min-h-0 flex-1 flex-col">
             <FleetTable view={view} boxes={boxes} onBox={openBox} />
           </TabsContent>
           <TabsContent value="policy" className="flex min-h-0 flex-1 flex-col">
-            <PolicyView view={view} boxes={boxes} />
+            <PolicyView
+              view={view}
+              boxes={boxes}
+              rule={rule}
+              onRule={setRule}
+            />
           </TabsContent>
         </>
       )}
@@ -84,6 +256,12 @@ export default function App() {
         boxes={boxes}
         selection={selection}
         onSelect={setSelection}
+        onRule={showRule}
+        onPreview={(app) => {
+          setSelection(undefined)
+          setPreview(app)
+          go({ tab: "live", scene: false })
+        }}
       />
     </Tabs>
   )

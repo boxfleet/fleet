@@ -268,8 +268,9 @@ export class Fleet {
 
     this.decisions = [...this.decisions, decision].slice(-MAX_DECISIONS)
     this.newDecisions = [...this.newDecisions, decision].slice(-MAX_DECISIONS)
-    // One HTTP call is two decisions, so a permitted connection waits for its request.
-    if (!decision.host || decision.method || decision.verdict === "deny") {
+    // One HTTP call is two decisions, so a connection that goes ahead waits for its request.
+    const goesAhead = decision.verdict === "permit" || !decision.enforced
+    if (!decision.host || decision.method || !goesAhead) {
       if (decision.host) this.visit(decision.host, decision.verdict)
       this.travel(decision)
     }
@@ -296,8 +297,13 @@ export class Fleet {
 
   private deny(decision: Decision) {
     const now = this.clock()
-    const { boxName, rule, enforced } = decision
-    const id = JSON.stringify([boxName, rule, enforced, targetOf(decision)])
+    const { boxName, rule, enforced, method } = decision
+    const idOf = (what: Decision) =>
+      JSON.stringify([boxName, rule, enforced, targetOf(what)])
+    // Log-only mode denies the connection and then its request. The first row covers both.
+    const connection = idOf({ ...decision, method: undefined })
+    if (method && !enforced && this.denials.has(connection)) return
+    const id = idOf(decision)
     const known = this.denials.get(id)
     const denial: Denial = {
       id,

@@ -22,6 +22,14 @@ export function placeServices(
     .filter((d) => !slots.includes(d.id))
     .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
 
+  // An empty map fills in name order, so that a reload puts each service in the same place.
+  if (slots.length === 0) {
+    return newcomers
+      .slice(0, max)
+      .map(({ id }) => id)
+      .sort()
+  }
+
   for (const newcomer of newcomers) {
     if (slots.length < max) {
       slots.push(newcomer.id)

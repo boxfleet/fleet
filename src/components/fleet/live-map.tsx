@@ -1,4 +1,4 @@
-import { Ban } from "lucide-react"
+import { Ban, Info } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import {
   useCallback,
@@ -16,15 +16,17 @@ import {
   LOCAL_ID,
   type FleetBox,
 } from "@/lib/fleet-model"
+import { accepts, acceptsBox, type Filter } from "@/lib/filter"
 import { onDecisions, type FleetView } from "@/lib/fleet-store"
-import { TrafficRenderer, type Layout } from "@/lib/traffic"
+import type { Flow } from "@/lib/flows"
+import { TrafficRenderer, type Lane, type Layout } from "@/lib/traffic"
 import { placeServices } from "@/shared/slots"
 import type { Decision, Revision } from "@/shared/types"
 import { AgentLogo, CoverageMark, LOCAL_SERVICE, ServiceLogo } from "./marks"
 
 const MAX_DESTINATIONS = 11
 const MAX_BOXES = 14
-const TILE_PX = 49
+const TILE_PX = 46
 const CALLOUT_MS = 1_900
 const MAX_CALLOUTS = 4
 
@@ -38,30 +40,98 @@ interface Callout {
 interface Props {
   view: FleetView
   boxes: FleetBox[]
+  flows: Flow[]
   desired: Revision | undefined
+  filter: Filter
+  /** The app whose block the map previews. */
+  preview: string | undefined
+  slots: string[]
+  onSlots: (slots: string[]) => void
+  onFocusBox: (name: string) => void
+  onFocusApp: (id: string) => void
   onBox: (runId: string) => void
   onDestination: (id: string) => void
   onDecision: (decision: Decision) => void
 }
 
-function useVisibleDestinations(view: FleetView) {
-  const [slots, setSlots] = useState<string[]>([])
+/** The caller keeps the slots, so that the order survives a change of tab. */
+function useVisibleDestinations(
+  view: FleetView,
+  slots: string[],
+  onSlots: (slots: string[]) => void,
+  wanted: string[]
+) {
   const all = useMemo(
     () => destinationsOf(view).map((d) => ({ ...d, id: d.service.id })),
     [view]
   )
   const next = placeServices(slots, all, MAX_DESTINATIONS, view.now)
-  if (next.join() !== slots.join()) setSlots(next)
+  const nextKey = next.join()
+  const isNew = nextKey !== slots.join()
+  useEffect(() => {
+    if (isNew) onSlots(nextKey ? nextKey.split(",") : [])
+  }, [isNew, nextKey, onSlots])
+
+  // A filter borrows the slots of other services, and gives them back when it ends.
+  const shown = [...next]
+  const isWanted = new Set(wanted)
+  for (const id of isWanted) {
+    if (shown.includes(id) || !all.some((d) => d.id === id)) continue
+    const lent = shown.findLastIndex((other) => !isWanted.has(other))
+    if (lent < 0) break
+    shown[lent] = id
+  }
   return {
-    visible: next.map((id) => all.find((d) => d.id === id)!),
+    visible: shown.map((id) => all.find((d) => d.id === id)!),
     hidden: all.length - next.length,
   }
+}
+
+const TILE_BUTTON =
+  "flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+
+const tile = (isFaint: boolean, isSelected: boolean) =>
+  cn(
+    "pointer-events-auto flex items-center rounded-lg border bg-card transition-[opacity,background-color,border-color] duration-300 hover:bg-accent",
+    isFaint && "opacity-30 focus-within:opacity-100 hover:opacity-100",
+    isSelected && "border-foreground/60 bg-secondary"
+  )
+
+const Details = ({
+  label,
+  onClick,
+}: {
+  label: string
+  onClick: () => void
+}) => (
+  <button
+    type="button"
+    aria-label={label}
+    title={label}
+    onClick={onClick}
+    className="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground/70 hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-sm:hidden"
+  >
+    <Info aria-hidden className="size-4" />
+  </button>
+)
+
+function callsText(requests: number, denies: number): string {
+  if (denies === requests) return `${denies.toLocaleString()} denied`
+  const calls = `${requests.toLocaleString()} ${requests === 1 ? "call" : "calls"}`
+  return denies ? `${calls}, ${denies.toLocaleString()} denied` : calls
 }
 
 export function LiveMap({
   view,
   boxes,
+  flows,
   desired,
+  filter,
+  preview,
+  slots,
+  onSlots,
+  onFocusBox,
+  onFocusApp,
   onBox,
   onDestination,
   onDecision,
@@ -75,8 +145,36 @@ export function LiveMap({
   const still = useReducedMotion() ?? false
 
   const live = boxes.filter((box) => box.coverage !== "ended")
-  const shown = live.slice(0, MAX_BOXES)
-  const { visible: destinations, hidden } = useVisibleDestinations(view)
+  const shown =
+    live.length <= MAX_BOXES
+      ? live
+      : [
+          ...live.filter((box) => acceptsBox(filter, box)),
+          ...live.filter((box) => !acceptsBox(filter, box)),
+        ].slice(0, MAX_BOXES)
+  const isFocused =
+    filter.boxes.length > 0 || filter.apps.length > 0 || !!filter.team
+  const matching = flows.filter(
+    ({ box, app, denies }) =>
+      accepts(filter, { ...box, app, denied: denies > 0 }) &&
+      (!preview || app === preview)
+  )
+  const wanted = isFocused || filter.deniedOnly ? matching : []
+  const { visible: destinations, hidden } = useVisibleDestinations(
+    view,
+    slots,
+    onSlots,
+    [...filter.apps, ...wanted.map(({ app }) => app)]
+  )
+  const brightBoxes = new Set(matching.map(({ box }) => box.run.runId))
+  const brightApps = new Set(matching.map(({ app }) => app))
+  const isFaint = isFocused || filter.deniedOnly || !!preview
+  const isBoxFaint = (box: FleetBox) =>
+    isFaint &&
+    !brightBoxes.has(box.run.runId) &&
+    !filter.boxes.includes(box.name)
+  const isAppFaint = (id: string) =>
+    isFaint && !brightApps.has(id) && !filter.apps.includes(id)
   const tileKey = [
     ...shown.map((b) => b.run.runId),
     "|",
@@ -129,6 +227,38 @@ export function LiveMap({
   useLayoutEffect(measure, [measure, tileKey])
 
   useEffect(() => {
+    const busiest = Math.max(...flows.map((f) => f.permits + f.denies), 1)
+    renderer.current?.setLanes(
+      flows.map(({ box, app, permits, denies }): Lane => {
+        const matches = accepts(filter, { ...box, app, denied: denies > 0 })
+        const isLogOnly = box.coverage === "log_only"
+        const look = preview
+          ? app === preview && permits > 0 && !isLogOnly
+            ? "ghost"
+            : "faint"
+          : !isFaint
+            ? "normal"
+            : matches
+              ? "focus"
+              : "faint"
+        return {
+          from: box.run.runId,
+          to: app,
+          volume: (permits + denies) / busiest,
+          closed:
+            !isLogOnly && (permits === 0 || (filter.deniedOnly && matches)),
+          look,
+        }
+      })
+    )
+  }, [flows, filter, preview, isFaint])
+
+  const latest = useRef({ filter, preview, boxes })
+  useEffect(() => {
+    latest.current = { filter, preview, boxes }
+  })
+
+  useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>()
     const after = (ms: number, action: () => void) => {
       const timer = setTimeout(() => {
@@ -142,8 +272,21 @@ export function LiveMap({
       for (const decision of decisions) {
         const to = destinationIdOf(decision)
         if (!to) continue
-        renderer.current?.launch(decision, to)
-        if (decision.verdict === "permit" || !decision.enforced) continue
+        const { filter, preview, boxes } = latest.current
+        const box = boxes.find(({ run }) => run.runId === decision.runId)
+        const faint =
+          !box ||
+          (preview
+            ? to !== preview
+            : !accepts(filter, {
+                ...box,
+                app: to,
+                denied: decision.verdict === "deny",
+              }))
+        const ghost = to === preview && box?.coverage !== "log_only"
+        renderer.current?.launch(decision, to, { faint, ghost })
+        if (faint || decision.verdict === "permit" || !decision.enforced)
+          continue
         after(900, () => {
           const from = layout.current?.boxes.get(decision.runId)
           const end = layout.current?.destinations.get(to)
@@ -181,7 +324,7 @@ export function LiveMap({
     <div
       ref={stage}
       className="relative flex-1 shrink-0"
-      style={{ minHeight: Math.max(600, shown.length * TILE_PX + 24) }}
+      style={{ minHeight: Math.max(560, shown.length * TILE_PX + 24) }}
     >
       <canvas
         ref={canvas}
@@ -212,27 +355,39 @@ export function LiveMap({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -16 }}
               >
-                <button
+                <div
                   data-tile="box"
                   data-id={box.run.runId}
-                  type="button"
-                  onClick={() => onBox(box.run.runId)}
-                  className="pointer-events-auto flex w-full items-center gap-3 rounded-lg border bg-card px-2.5 py-1.5 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-3"
+                  className={tile(
+                    isBoxFaint(box),
+                    filter.boxes.includes(box.name)
+                  )}
                 >
-                  <AgentLogo
-                    agent={box.agent}
-                    className="shrink-0 max-sm:hidden"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
-                      {box.name}
-                    </span>
-                    <CoverageMark
-                      coverage={box.coverage}
-                      className="text-xs text-muted-foreground"
+                  <button
+                    type="button"
+                    aria-pressed={filter.boxes.includes(box.name)}
+                    onClick={() => onFocusBox(box.name)}
+                    className={cn(TILE_BUTTON, "pl-2.5 sm:pl-3")}
+                  >
+                    <AgentLogo
+                      agent={box.agent}
+                      className="shrink-0 max-sm:hidden"
                     />
-                  </span>
-                </button>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">
+                        {box.name}
+                      </span>
+                      <CoverageMark
+                        coverage={box.coverage}
+                        className="text-xs text-muted-foreground"
+                      />
+                    </span>
+                  </button>
+                  <Details
+                    label={`Details of ${box.name}`}
+                    onClick={() => onBox(box.run.runId)}
+                  />
+                </div>
               </motion.li>
             ))}
           </AnimatePresence>
@@ -277,17 +432,20 @@ export function LiveMap({
             },
             ...destinations,
           ].map(({ id, service, requests, denies, blocked }) => (
-            <li key={id}>
+            <li
+              key={id}
+              data-tile="destination"
+              data-id={id}
+              className={cn(
+                tile(isAppFaint(id), filter.apps.includes(id)),
+                (blocked || id === preview) && "border-stop/60"
+              )}
+            >
               <button
-                data-tile="destination"
-                data-id={id}
                 type="button"
-                disabled={id === LOCAL_ID}
-                onClick={() => onDestination(id)}
-                className={cn(
-                  "pointer-events-auto flex w-full items-center gap-3 rounded-lg border bg-card px-3 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent",
-                  blocked && "border-stop/60"
-                )}
+                aria-pressed={filter.apps.includes(id)}
+                onClick={() => onFocusApp(id)}
+                className={cn(TILE_BUTTON, "pl-3")}
               >
                 <span className="grid size-7 shrink-0 place-items-center">
                   <ServiceLogo
@@ -308,11 +466,17 @@ export function LiveMap({
                     ) : id === LOCAL_ID ? (
                       "Inside the box"
                     ) : (
-                      `${requests} ${requests === 1 ? "call" : "calls"}${denies ? `, ${denies} denied` : ""}`
+                      callsText(requests, denies)
                     )}
                   </span>
                 </span>
               </button>
+              {id !== LOCAL_ID && (
+                <Details
+                  label={`Details of ${service.name}`}
+                  onClick={() => onDestination(id)}
+                />
+              )}
             </li>
           ))}
           {hidden > 0 && (
