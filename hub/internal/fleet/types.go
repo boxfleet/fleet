@@ -92,11 +92,36 @@ type Host struct {
 	LastSeenAt int64  `json:"lastSeenAt"`
 }
 
+// Route counts the calls from one box to one host, or to its own files and shell when Host is empty.
+type Route struct {
+	BoxName string `json:"boxName"`
+	Host    string `json:"host,omitempty"`
+	Permits Trend  `json:"permits"`
+	Denies  Trend  `json:"denies"`
+}
+
+// Denial counts the repeats of one denial: the same box, target and rule.
+type Denial struct {
+	ID      string   `json:"id"`
+	Latest  Decision `json:"latest"`
+	Count   int      `json:"count"`
+	FirstAt int64    `json:"firstAt"`
+	Trend   Trend    `json:"trend"`
+}
+
+type RuleHits struct {
+	Rule string `json:"rule"`
+	Hits int    `json:"hits"`
+}
+
 type Snapshot struct {
 	Now       int64             `json:"now"`
 	Runs      []Run             `json:"runs"`
 	Profiles  []Profile         `json:"profiles"`
 	Hosts     []Host            `json:"hosts"`
+	Routes    []Route           `json:"routes"`
+	Denials   []Denial          `json:"denials"`
+	RuleHits  []RuleHits        `json:"ruleHits"`
 	Decisions []Decision        `json:"decisions"`
 	Revisions []policy.Revision `json:"revisions"`
 }
@@ -107,12 +132,16 @@ type Delta struct {
 	RemovedRuns []string          `json:"removedRuns"`
 	Profiles    []Profile         `json:"profiles"`
 	Hosts       []Host            `json:"hosts"`
+	Routes      []Route           `json:"routes"`
+	Denials     []Denial          `json:"denials"`
+	RuleHits    []RuleHits        `json:"ruleHits"`
 	Decisions   []Decision        `json:"decisions"`
 	Revisions   []policy.Revision `json:"revisions"`
 }
 
 func (d Delta) empty() bool {
-	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Decisions)+len(d.Revisions) == 0
+	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Routes)+
+		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions) == 0
 }
 
 // Status is what a restarted hub cannot learn again.

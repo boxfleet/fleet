@@ -99,6 +99,15 @@ func TestControlRecordsDescribeARun(t *testing.T) {
 	}
 }
 
+var githubRoute = fleet.Route{BoxName: "web-checkout", Host: "github.com", Permits: trend(0, 1)}
+
+// trend returns the counts of the newest minutes, the newest last.
+func trend(minute int64, newest ...int) fleet.Trend {
+	t := fleet.Trend{Minute: minute}
+	copy(t.Counts[len(t.Counts)-len(newest):], newest)
+	return t
+}
+
 func TestCountsADecisionOnceWhenItArrivesAsALogAndAsASpan(t *testing.T) {
 	record := boxtest.Request(nil)
 	span, err := otlp.DecodeProtobuf(otlp.Traces, checkout.Traces(t, record))
@@ -116,6 +125,9 @@ func TestCountsADecisionOnceWhenItArrivesAsALogAndAsASpan(t *testing.T) {
 		}},
 		Profiles:  []fleet.Profile{},
 		Hosts:     []fleet.Host{{Host: "github.com", Permits: 1, LastSeenAt: start}},
+		Routes:    []fleet.Route{githubRoute},
+		Denials:   []fleet.Denial{},
+		RuleHits:  []fleet.RuleHits{{Rule: "dev", Hits: 1}},
 		Decisions: []fleet.Decision{githubDecision(record)},
 		Revisions: []policy.Revision{},
 	}, f.Snapshot())
@@ -128,6 +140,60 @@ func githubDecision(record boxtest.Record) fleet.Decision {
 		Verdict: fleet.Permit, Cause: "permitted", Enforced: true, Rule: "dev",
 		WouldDeny: []string{}, Host: "github.com", Port: 443, Method: "GET", CommandArgs: []string{},
 	}
+}
+
+func TestCountsTheCallsOfABoxPerHost(t *testing.T) {
+	f, c := newFleet()
+	denied := map[string]any{"strands.box.policy.verdict": "deny", "http.request.method": nil}
+	file := map[string]any{"server.address": nil, "http.request.method": nil, "file.path": "~/a"}
+	f.Ingest(checkout.Records(t, boxtest.Request(nil), boxtest.Request(denied), boxtest.Request(file)))
+	c.advance(2 * time.Minute)
+	f.Ingest(checkout.Records(t, boxtest.Request(nil)))
+	assert.Equal(t, []fleet.Route{
+		{BoxName: "web-checkout", Permits: trend(0, 1)},
+		{BoxName: "web-checkout", Host: "github.com", Permits: trend(2, 1, 0, 1), Denies: trend(0, 1)},
+	}, f.Snapshot().Routes)
+	assert.Equal(t, []fleet.RuleHits{{Rule: "dev", Hits: 4}}, f.Snapshot().RuleHits)
+}
+
+func TestPutsRepeatsOfADenialInOneRowAndForgetsOldOnesInItsTrend(t *testing.T) {
+	denied := map[string]any{"strands.box.policy.verdict": "deny"}
+	first, second := boxtest.Request(denied), boxtest.Request(denied)
+	f, c := newFleet()
+	f.Ingest(checkout.Records(t, first))
+	c.advance(20 * time.Minute)
+	f.Ingest(checkout.Records(t, second))
+
+	latest := githubDecision(second)
+	latest.Verdict = fleet.Deny
+	assert.Equal(t, []fleet.Denial{{
+		ID:     `["web-checkout","dev",true,"GET github.com"]`,
+		Latest: latest, Count: 2, FirstAt: boxtest.At, Trend: trend(20, 1),
+	}}, f.Snapshot().Denials)
+}
+
+func TestShowsACallThatLogOnlyModeLetsThroughAsOneCall(t *testing.T) {
+	letThrough := func(method any) boxtest.Record {
+		return boxtest.Request(map[string]any{
+			"strands.box.policy.verdict": "deny", "strands.box.policy.enforced": false,
+			"http.request.method": method,
+		})
+	}
+	connection := letThrough(nil)
+	f, _ := newFleet()
+	f.Ingest(checkout.Records(t, connection, letThrough("POST")))
+
+	latest := githubDecision(connection)
+	latest.Verdict, latest.Enforced, latest.Method = fleet.Deny, false, ""
+	snapshot := f.Snapshot()
+	assert.Equal(t, []fleet.Denial{{
+		ID:     `["web-checkout","dev",false," github.com"]`,
+		Latest: latest, Count: 1, FirstAt: boxtest.At, Trend: trend(0, 1),
+	}}, snapshot.Denials)
+	assert.Equal(t, []fleet.Host{{Host: "github.com", Denies: 1, LastSeenAt: start}}, snapshot.Hosts)
+	assert.Equal(t, []fleet.Route{
+		{BoxName: "web-checkout", Host: "github.com", Denies: trend(0, 1)},
+	}, snapshot.Routes)
 }
 
 func TestIgnoresRecordsThatAreNotTheBoxesOwn(t *testing.T) {
@@ -217,6 +283,9 @@ func TestTakeDeltaReturnsEachChangeOnce(t *testing.T) {
 	want := fleet.Delta{
 		Now: start, Runs: []fleet.Run{run}, RemovedRuns: []string{}, Profiles: []fleet.Profile{},
 		Hosts:     []fleet.Host{{Host: "github.com", Permits: 1, LastSeenAt: start}},
+		Routes:    []fleet.Route{githubRoute},
+		Denials:   []fleet.Denial{},
+		RuleHits:  []fleet.RuleHits{{Rule: "dev", Hits: 1}},
 		Decisions: []fleet.Decision{githubDecision(record)}, Revisions: []policy.Revision{},
 	}
 	delta, changed := f.TakeDelta()
@@ -236,13 +305,20 @@ func TestBoundsWhatAnAgentCanMakeTheHubRemember(t *testing.T) {
 	f, _ := newFleet()
 	for i := range 2_100 {
 		box := boxtest.Box{Name: fmt.Sprintf("box-%d", i), Run: fmt.Sprintf("run-%d", i)}
-		f.Ingest(box.Records(t, boxtest.Request(map[string]any{"server.address": fmt.Sprintf("h%d.test", i)})))
+		f.Ingest(box.Records(t, boxtest.Request(map[string]any{
+			"server.address":             fmt.Sprintf("h%d.test", i),
+			"strands.box.policy.rule":    fmt.Sprintf("rule-%d", i),
+			"strands.box.policy.verdict": "deny",
+		})))
 	}
 	snapshot := f.Snapshot()
 	assert.Len(t, snapshot.Runs, 2_000)
 	assert.Equal(t, "run-100", snapshot.Runs[0].RunID)
 	assert.Len(t, snapshot.Hosts, 500)
 	assert.Equal(t, "h2099.test", snapshot.Hosts[499].Host)
+	assert.Len(t, snapshot.Routes, 2_000)
+	assert.Len(t, snapshot.Denials, 500)
+	assert.Len(t, snapshot.RuleHits, 500)
 	assert.Len(t, snapshot.Decisions, 400)
 	assert.Equal(t, "h2099.test", snapshot.Decisions[399].Host)
 }

@@ -2,9 +2,11 @@
 package fleet
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
+	"strands-fleet/hub/internal/files"
 	"strands-fleet/hub/internal/otlp"
 	"strands-fleet/hub/internal/policy"
 )
@@ -13,6 +15,9 @@ const (
 	maxRuns      = 2_000
 	maxProfiles  = 2 * maxRuns
 	maxHosts     = 500
+	maxRoutes    = 2_000
+	maxDenials   = 500
+	maxRules     = 500
 	maxDecisions = 400
 	maxSeen      = 20_000
 
@@ -68,6 +73,9 @@ type Fleet struct {
 	runs      *ordered[*Run]
 	profiles  *ordered[Profile]
 	hosts     *ordered[Host]
+	routes    *ordered[Route]
+	denials   *ordered[Denial]
+	ruleHits  *ordered[RuleHits]
 	seen      *set
 	decisions []Decision
 	revisions []policy.Revision
@@ -75,6 +83,9 @@ type Fleet struct {
 	changedRuns     *set
 	removedRuns     *set
 	changedHosts    *set
+	changedRoutes   *set
+	changedDenials  *set
+	changedRules    *set
 	changedProfiles *set
 	newDecisions    []Decision
 	newRevisions    []policy.Revision
@@ -89,6 +100,9 @@ func New(clock func() int64) *Fleet {
 		runs:     newOrdered[*Run](),
 		profiles: newOrdered[Profile](),
 		hosts:    newOrdered[Host](),
+		routes:   newOrdered[Route](),
+		denials:  newOrdered[Denial](),
+		ruleHits: newOrdered[RuleHits](),
 		seen:     newOrdered[struct{}](),
 	}
 	f.clearChanges()
@@ -135,6 +149,16 @@ func (f *Fleet) Register(profile Profile) {
 	f.changedProfiles.set(profile.BoxName, struct{}{})
 }
 
+// Simulates tells whether the simulator plays a box with this name.
+func (f *Fleet) Simulates(name string) bool {
+	for _, profile := range f.profiles.all {
+		if profile.Simulated && profile.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // Refuse records a refusal that the operator saw, because Box exits before it can report one.
 func (f *Fleet) Refuse(name, subject, reason string) int {
 	refused := 0
@@ -158,19 +182,16 @@ func (f *Fleet) Snapshot() Snapshot {
 	snapshot := Snapshot{
 		Now:       f.clock(),
 		Runs:      make([]Run, 0, f.runs.len()),
-		Profiles:  make([]Profile, 0, f.profiles.len()),
-		Hosts:     make([]Host, 0, f.hosts.len()),
+		Profiles:  f.profiles.values(),
+		Hosts:     f.hosts.values(),
+		Routes:    f.routes.values(),
+		Denials:   f.denials.values(),
+		RuleHits:  f.ruleHits.values(),
 		Decisions: append([]Decision{}, f.decisions...),
 		Revisions: append([]policy.Revision{}, f.revisions...),
 	}
 	for _, run := range f.runs.all {
 		snapshot.Runs = append(snapshot.Runs, *run)
-	}
-	for _, profile := range f.profiles.all {
-		snapshot.Profiles = append(snapshot.Profiles, profile)
-	}
-	for _, host := range f.hosts.all {
-		snapshot.Hosts = append(snapshot.Hosts, host)
 	}
 	return snapshot
 }
@@ -210,24 +231,17 @@ func (f *Fleet) TakeDelta() (Delta, bool) {
 		Now:         f.clock(),
 		Runs:        []Run{},
 		RemovedRuns: f.removedRuns.keys(),
-		Profiles:    []Profile{},
-		Hosts:       []Host{},
+		Profiles:    f.profiles.pick(f.changedProfiles),
+		Hosts:       f.hosts.pick(f.changedHosts),
+		Routes:      f.routes.pick(f.changedRoutes),
+		Denials:     f.denials.pick(f.changedDenials),
+		RuleHits:    f.ruleHits.pick(f.changedRules),
 		Decisions:   f.newDecisions,
 		Revisions:   f.newRevisions,
 	}
 	for id := range f.changedRuns.all {
 		if run, ok := f.runs.get(id); ok {
 			delta.Runs = append(delta.Runs, *run)
-		}
-	}
-	for name := range f.changedProfiles.all {
-		if profile, ok := f.profiles.get(name); ok {
-			delta.Profiles = append(delta.Profiles, profile)
-		}
-	}
-	for name := range f.changedHosts.all {
-		if host, ok := f.hosts.get(name); ok {
-			delta.Hosts = append(delta.Hosts, host)
 		}
 	}
 	f.clearChanges()
@@ -238,6 +252,9 @@ func (f *Fleet) clearChanges() {
 	f.changedRuns = newOrdered[struct{}]()
 	f.removedRuns = newOrdered[struct{}]()
 	f.changedHosts = newOrdered[struct{}]()
+	f.changedRoutes = newOrdered[struct{}]()
+	f.changedDenials = newOrdered[struct{}]()
+	f.changedRules = newOrdered[struct{}]()
 	f.changedProfiles = newOrdered[struct{}]()
 	f.newDecisions = []Decision{}
 	f.newRevisions = []policy.Revision{}
@@ -289,10 +306,74 @@ func (f *Fleet) decide(run *Run, id string, record otlp.Record) {
 
 	f.decisions = appendRecent(f.decisions, decision)
 	f.newDecisions = appendRecent(f.newDecisions, decision)
-	// One HTTP call is two decisions, so a permitted connection waits for its request.
-	if decision.Host != "" && (decision.Method != "" || decision.Verdict == Deny) {
-		f.visit(decision.Host, decision.Verdict)
+	// One HTTP call is two decisions, so a connection that goes ahead waits for its request.
+	goesAhead := decision.Verdict == Permit || !decision.Enforced
+	if decision.Host == "" || decision.Method != "" || !goesAhead {
+		if decision.Host != "" {
+			f.visit(decision.Host, decision.Verdict)
+		}
+		f.travel(decision)
 	}
+	f.hit(decision.Rule)
+	if decision.Verdict == Deny {
+		f.deny(decision)
+	}
+}
+
+func (f *Fleet) travel(decision Decision) {
+	now := f.clock()
+	key := decision.BoxName + " " + decision.Host
+	route, ok := f.routes.get(key)
+	if !ok {
+		route = Route{
+			BoxName: decision.BoxName, Host: decision.Host, Permits: newTrend(now), Denies: newTrend(now),
+		}
+	}
+	if decision.Verdict == Permit {
+		route.Permits = route.Permits.add(now)
+	} else {
+		route.Denies = route.Denies.add(now)
+	}
+	f.routes.renew(key, route, maxRoutes)
+	f.changedRoutes.set(key, struct{}{})
+}
+
+func (f *Fleet) deny(decision Decision) {
+	now := f.clock()
+	if decision.Method != "" && !decision.Enforced {
+		// Log-only mode denies the connection and then its request. The first row covers both.
+		connection := decision
+		connection.Method = ""
+		if _, ok := f.denials.get(denialID(connection)); ok {
+			return
+		}
+	}
+	id := denialID(decision)
+	denial, ok := f.denials.get(id)
+	if !ok {
+		denial = Denial{ID: id, FirstAt: decision.At, Trend: newTrend(now)}
+	}
+	denial.Latest = decision
+	denial.Count++
+	denial.Trend = denial.Trend.add(now)
+	f.denials.renew(id, denial, maxDenials)
+	f.changedDenials.set(id, struct{}{})
+}
+
+// denialID leaves out the parts that differ each time, such as a port or a path in a URL.
+func denialID(d Decision) string {
+	target := d.Method + " " + d.Host
+	if d.Host == "" {
+		target = d.Action + " " + cmp.Or(d.File, d.Command, d.Resource)
+	}
+	id, _ := files.EncodeJSON([]any{d.BoxName, d.Rule, d.Enforced, target}, "")
+	return string(id)
+}
+
+func (f *Fleet) hit(rule string) {
+	known, _ := f.ruleHits.get(rule)
+	f.ruleHits.renew(rule, RuleHits{Rule: rule, Hits: known.Hits + 1}, maxRules)
+	f.changedRules.set(rule, struct{}{})
 }
 
 func (f *Fleet) visit(name string, verdict Verdict) {
@@ -304,9 +385,7 @@ func (f *Fleet) visit(name string, verdict Verdict) {
 		host.Denies++
 	}
 	host.LastSeenAt = f.clock()
-	f.hosts.delete(name)
-	f.hosts.set(name, host)
-	f.hosts.trim(maxHosts)
+	f.hosts.renew(name, host, maxHosts)
 	f.changedHosts.set(name, struct{}{})
 }
 

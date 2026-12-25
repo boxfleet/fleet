@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,7 +36,7 @@ func OpenFileStore(directory, base string) (*FileStore, error) {
 		return nil, err
 	}
 	if len(store.revisions) == 0 {
-		if _, err := store.publish(Draft{Base: base, Note: "Baseline"}); err != nil {
+		if _, err := store.publish(Draft{Base: base}, "Baseline"); err != nil {
 			return nil, err
 		}
 	}
@@ -48,10 +49,17 @@ func (s *FileStore) Current() Revision {
 	return s.current()
 }
 
-func (s *FileStore) Update(_ context.Context, edit func(Revision) Draft) (Revision, error) {
+func (s *FileStore) Update(_ context.Context, note string, edit func(*Draft)) (Revision, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	revision, err := s.publish(edit(s.current()))
+	current := s.current()
+	draft := Draft{
+		Base:         current.Base,
+		BlockedHosts: slices.Clone(current.BlockedHosts),
+		AllowedHosts: slices.Clone(current.AllowedHosts),
+	}
+	edit(&draft)
+	revision, err := s.publish(draft, note)
 	if err != nil {
 		return Revision{}, err
 	}
@@ -74,8 +82,8 @@ func (s *FileStore) current() Revision {
 	return s.revisions[len(s.revisions)-1]
 }
 
-func (s *FileStore) publish(draft Draft) (Revision, error) {
-	text, err := Render(draft.Base, draft.BlockedHosts)
+func (s *FileStore) publish(draft Draft, note string) (Revision, error) {
+	text, err := Render(draft)
 	if err != nil {
 		return Revision{}, err
 	}
@@ -90,8 +98,9 @@ func (s *FileStore) publish(draft Draft) (Revision, error) {
 		Digest:       digest,
 		Base:         draft.Base,
 		BlockedHosts: append([]string{}, draft.BlockedHosts...),
+		AllowedHosts: append([]string{}, draft.AllowedHosts...),
 		Text:         text,
-		Note:         draft.Note,
+		Note:         note,
 		CreatedAt:    time.Now().UnixMilli(),
 	}
 	next := append(s.revisions[:len(s.revisions):len(s.revisions)], revision)
@@ -119,6 +128,12 @@ func (s *FileStore) read() error {
 	}
 	if err := json.Unmarshal(content, &s.revisions); err != nil {
 		return fmt.Errorf("read %s: %w", s.index(), err)
+	}
+	for i := range s.revisions {
+		// Revisions from before the hub could allow a host have no list.
+		if s.revisions[i].AllowedHosts == nil {
+			s.revisions[i].AllowedHosts = []string{}
+		}
 	}
 	return nil
 }

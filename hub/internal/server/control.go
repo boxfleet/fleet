@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,6 +13,8 @@ import (
 const (
 	maxPolicy = 256 << 10
 	maxReason = 1000
+
+	attackedBox = "docs-writer"
 )
 
 func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
@@ -34,6 +37,12 @@ func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
 		return h.changePolicy(w, r, block)
 	case "POST /api/unblock":
 		return h.changePolicy(w, r, unblock)
+	case "POST /api/allow":
+		return h.changePolicy(w, r, allow)
+	case "POST /api/disallow":
+		return h.changePolicy(w, r, disallow)
+	case "POST /api/attack":
+		return h.startAttack(w, r)
 	case "POST /api/policy":
 		return h.changePolicy(w, r, replaceBase)
 	}
@@ -101,69 +110,102 @@ func (h *Hub) recordRefusal(w http.ResponseWriter, r *http.Request) error {
 	return send(w, http.StatusOK, map[string]int{"recorded": recorded})
 }
 
-type edit = func(current policy.Revision) policy.Draft
+// startAttack asks the simulator to play its attack. The script is in src/shared/scenario.ts.
+func (h *Hub) startAttack(w http.ResponseWriter, r *http.Request) error {
+	if _, err := readJSON[struct{}](w, r, ""); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	ready := h.fleet.Simulates(attackedBox)
+	if ready {
+		h.broadcastLocked("attack", struct{}{})
+	}
+	h.mu.Unlock()
+	if !ready {
+		return &httpError{http.StatusConflict, "The attack needs the simulated fleet."}
+	}
+	return send(w, http.StatusAccepted, map[string]int64{"startedAt": fleet.Now()})
+}
+
+type change struct {
+	note string
+	edit func(*policy.Draft)
+}
 
 func (h *Hub) changePolicy(
-	w http.ResponseWriter, r *http.Request, read func(http.ResponseWriter, *http.Request) (edit, error),
+	w http.ResponseWriter, r *http.Request, read func(http.ResponseWriter, *http.Request) (change, error),
 ) error {
 	if h.options.ReadOnly {
 		return &httpError{http.StatusForbidden, "This hub is read-only."}
 	}
-	change, err := read(w, r)
+	next, err := read(w, r)
 	if err != nil {
 		return err
 	}
-	revision, err := h.source.Update(r.Context(), change)
+	revision, err := h.source.Update(r.Context(), next.note, next.edit)
 	if err != nil {
 		return err
 	}
 	return send(w, http.StatusCreated, revision)
 }
 
-func block(w http.ResponseWriter, r *http.Request) (edit, error) {
-	hosts, err := readHosts(w, r)
-	return func(current policy.Revision) policy.Draft {
-		blocked := slices.Clone(current.BlockedHosts)
-		for _, host := range hosts {
-			if !slices.Contains(blocked, host) {
-				blocked = append(blocked, host)
-			}
+// changeHosts reads a list of hosts and names the change after them.
+func changeHosts(verb string, edit func(draft *policy.Draft, hosts []string)) func(http.ResponseWriter, *http.Request) (change, error) {
+	return func(w http.ResponseWriter, r *http.Request) (change, error) {
+		hosts, err := readHosts(w, r)
+		if err != nil {
+			return change{}, err
 		}
-		return policy.Draft{
-			Base: current.Base, BlockedHosts: blocked, Note: "Block " + strings.Join(hosts, ", "),
-		}
-	}, err
+		return change{
+			note: verb + " " + strings.Join(hosts, ", "),
+			edit: func(draft *policy.Draft) { edit(draft, hosts) },
+		}, nil
+	}
 }
 
-func unblock(w http.ResponseWriter, r *http.Request) (edit, error) {
-	hosts, err := readHosts(w, r)
-	return func(current policy.Revision) policy.Draft {
-		blocked := slices.DeleteFunc(slices.Clone(current.BlockedHosts), func(host string) bool {
-			return slices.Contains(hosts, host)
-		})
-		return policy.Draft{
-			Base: current.Base, BlockedHosts: blocked, Note: "Allow " + strings.Join(hosts, ", "),
+var (
+	block = changeHosts("Block", func(draft *policy.Draft, hosts []string) {
+		draft.BlockedHosts = with(draft.BlockedHosts, hosts)
+	})
+	unblock = changeHosts("Unblock", func(draft *policy.Draft, hosts []string) {
+		draft.BlockedHosts = without(draft.BlockedHosts, hosts)
+	})
+	allow = changeHosts("Allow", func(draft *policy.Draft, hosts []string) {
+		draft.AllowedHosts = with(draft.AllowedHosts, hosts)
+	})
+	disallow = changeHosts("Stop allowing", func(draft *policy.Draft, hosts []string) {
+		draft.AllowedHosts = without(draft.AllowedHosts, hosts)
+	})
+)
+
+func with(hosts, added []string) []string {
+	for _, host := range added {
+		if !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
 		}
-	}, err
+	}
+	return hosts
 }
 
-func replaceBase(w http.ResponseWriter, r *http.Request) (edit, error) {
+func without(hosts, removed []string) []string {
+	return slices.DeleteFunc(hosts, func(host string) bool { return slices.Contains(removed, host) })
+}
+
+func replaceBase(w http.ResponseWriter, r *http.Request) (change, error) {
 	const usage = "Send `text`, the policy, up to 256 KiB."
 	body, err := readJSON[struct {
 		Text string `json:"text"`
 		Note string `json:"note"`
 	}](w, r, usage)
 	if err != nil {
-		return nil, err
+		return change{}, err
 	}
 	if strings.TrimSpace(body.Text) == "" || len(body.Text) > maxPolicy {
-		return nil, badRequest(usage)
+		return change{}, badRequest(usage)
 	}
-	if body.Note == "" {
-		body.Note = "Edit policy"
-	}
-	return func(current policy.Revision) policy.Draft {
-		return policy.Draft{Base: body.Text, BlockedHosts: current.BlockedHosts, Note: body.Note}
+	return change{
+		note: cmp.Or(body.Note, "Edit policy"),
+		edit: func(draft *policy.Draft) { draft.Base = body.Text },
 	}, nil
 }
 

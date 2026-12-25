@@ -4,9 +4,7 @@ One binary that receives OpenTelemetry records from Strands Box, publishes polic
 UI. It answers the same routes and writes the same `data/` files as the TypeScript hub in `server/`, so the
 UI, the simulator and `npm run box` work with either one.
 
-This port follows the API of commit `2df6245`. It does not know the allowed hosts, routes, denials, rule hits
-and attack demo that came later. Do not point it at a `data` directory from a newer hub: its next revision
-would drop the allowed hosts.
+This port follows the API of commit `1877e0f`.
 
 ## Build and run
 
@@ -50,7 +48,7 @@ The telemetry address then serves nothing but `/v1/*`. The simulator and `npm ru
 address.
 
 The API accepts only a loopback `Host` and `Origin`. This stops web pages, not programs, so it is no
-replacement for a private address. Read-only mode refuses `/api/block`, `/api/unblock` and `/api/policy`. It
+replacement for a private address. Read-only mode refuses every policy change. It
 still accepts box names and refusal reports, because those do not change the policy.
 
 ## Container

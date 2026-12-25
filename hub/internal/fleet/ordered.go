@@ -43,6 +43,13 @@ func (o *ordered[V]) delete(key string) {
 	}
 }
 
+// renew moves the entry to the end, so that trim drops the entry that is quiet for longest.
+func (o *ordered[V]) renew(key string, value V, limit int) {
+	o.delete(key)
+	o.set(key, value)
+	o.trim(limit)
+}
+
 // trim drops the oldest entries, because an agent chooses how many hosts and records it makes.
 func (o *ordered[V]) trim(limit int) (dropped []string) {
 	for o.len() > limit {
@@ -72,4 +79,23 @@ func (o *ordered[V]) keys() []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func (o *ordered[V]) values() []V {
+	values := make([]V, 0, o.len())
+	for _, value := range o.all {
+		values = append(values, value)
+	}
+	return values
+}
+
+// pick returns the entries that still exist among the given keys.
+func (o *ordered[V]) pick(keys *set) []V {
+	values := []V{}
+	for key := range keys.all {
+		if value, ok := o.get(key); ok {
+			values = append(values, value)
+		}
+	}
+	return values
 }

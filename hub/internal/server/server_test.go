@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -238,27 +239,57 @@ func TestPublishesARevisionForEachPolicyChange(t *testing.T) {
 	r := start(t, server.Options{})
 	steps := []struct {
 		path, body string
-		base       string
-		blocked    []string
+		want       policy.Draft
 		note       string
 	}{
-		{"/api/block", `{"hosts":["dropboxapi.com","slack.com"]}`, base, []string{"dropboxapi.com", "slack.com"}, "Block dropboxapi.com, slack.com"},
-		{"/api/block", `{"hosts":["slack.com"]}`, base, []string{"dropboxapi.com", "slack.com"}, "Block slack.com"},
-		{"/api/policy", `{"text":"new"}`, "new", []string{"dropboxapi.com", "slack.com"}, "Edit policy"},
-		{"/api/unblock", `{"hosts":["dropboxapi.com"]}`, "new", []string{"slack.com"}, "Allow dropboxapi.com"},
-		{"/api/policy", `{"text":"last","note":"Tidy"}`, "last", []string{"slack.com"}, "Tidy"},
+		{
+			"/api/block", `{"hosts":["dropboxapi.com","slack.com"]}`,
+			policy.Draft{Base: base, BlockedHosts: []string{"dropboxapi.com", "slack.com"}, AllowedHosts: []string{}},
+			"Block dropboxapi.com, slack.com",
+		},
+		{
+			"/api/block", `{"hosts":["slack.com"]}`,
+			policy.Draft{Base: base, BlockedHosts: []string{"dropboxapi.com", "slack.com"}, AllowedHosts: []string{}},
+			"Block slack.com",
+		},
+		{
+			"/api/allow", `{"hosts":["api.stripe.com","a.test"]}`,
+			policy.Draft{Base: base, BlockedHosts: []string{"dropboxapi.com", "slack.com"}, AllowedHosts: []string{"api.stripe.com", "a.test"}},
+			"Allow api.stripe.com, a.test",
+		},
+		{
+			"/api/policy", `{"text":"new"}`,
+			policy.Draft{Base: "new", BlockedHosts: []string{"dropboxapi.com", "slack.com"}, AllowedHosts: []string{"api.stripe.com", "a.test"}},
+			"Edit policy",
+		},
+		{
+			"/api/unblock", `{"hosts":["dropboxapi.com"]}`,
+			policy.Draft{Base: "new", BlockedHosts: []string{"slack.com"}, AllowedHosts: []string{"api.stripe.com", "a.test"}},
+			"Unblock dropboxapi.com",
+		},
+		{
+			"/api/disallow", `{"hosts":["a.test"]}`,
+			policy.Draft{Base: "new", BlockedHosts: []string{"slack.com"}, AllowedHosts: []string{"api.stripe.com"}},
+			"Stop allowing a.test",
+		},
+		{
+			"/api/policy", `{"text":"last","note":"Tidy"}`,
+			policy.Draft{Base: "last", BlockedHosts: []string{"slack.com"}, AllowedHosts: []string{"api.stripe.com"}},
+			"Tidy",
+		},
 	}
 	for i, step := range steps {
 		answer := r.post(step.path, step.body)
 		assert.Equal(t, http.StatusCreated, answer.status)
-		text, err := policy.Render(step.base, step.blocked)
+		text, err := policy.Render(step.want)
 		require.NoError(t, err)
 		digest := policy.DigestOf(text)
 		var revision policy.Revision
 		require.NoError(t, json.Unmarshal([]byte(answer.body), &revision))
 		assert.Equal(t, policy.Revision{
 			Rev: i + 2, FileName: fmt.Sprintf("fleet-r%d-%s.dw", i+2, digest[7:15]), Digest: digest,
-			Base: step.base, BlockedHosts: step.blocked, Text: text, Note: step.note, CreatedAt: revision.CreatedAt,
+			Base: step.want.Base, BlockedHosts: step.want.BlockedHosts, AllowedHosts: step.want.AllowedHosts,
+			Text: text, Note: step.note, CreatedAt: revision.CreatedAt,
 		}, revision)
 		assert.Equal(t, revision, r.source.Current())
 	}
@@ -315,6 +346,7 @@ func TestReadOnlyRefusesPolicyChangesOnly(t *testing.T) {
 	r := start(t, server.Options{ReadOnly: true})
 	for path, body := range map[string]string{
 		"/api/block": `{"hosts":["slack.com"]}`, "/api/unblock": `{"hosts":["slack.com"]}`, "/api/policy": `{"text":"x"}`,
+		"/api/allow": `{"hosts":["slack.com"]}`, "/api/disallow": `{"hosts":["slack.com"]}`,
 	} {
 		answer := r.post(path, body)
 		assert.Equal(t, http.StatusForbidden, answer.status)
@@ -419,4 +451,35 @@ func TestStreamsASnapshotThenDeltasAndHeartbeats(t *testing.T) {
 	assert.Equal(t, second.ID(), delta.Decisions[0].ID)
 
 	assert.Equal(t, event{"heartbeat", "{}"}, <-events)
+}
+
+func TestAsksTheSimulatorToPlayTheAttack(t *testing.T) {
+	r := start(t, server.Options{ReadOnly: true})
+	register := func(simulated bool) {
+		r.post("/api/profiles", fmt.Sprintf(
+			`{"profiles":[{"boxName":"docs","name":"docs-writer","group":"Docs","agent":"codex","simulated":%t}]}`, simulated))
+	}
+	refused := r.post("/api/attack", "{}")
+	assert.Equal(t, http.StatusConflict, refused.status)
+	assert.Equal(t, `{"error":"The attack needs the simulated fleet."}`, refused.body)
+	register(false)
+	assert.Equal(t, http.StatusConflict, r.post("/api/attack", "{}").status)
+
+	register(true)
+	events := r.stream()
+	assert.Equal(t, "snapshot", (<-events).name)
+	accepted := r.post("/api/attack", "{}")
+	assert.Equal(t, http.StatusAccepted, accepted.status)
+	assert.Regexp(t, `^{"startedAt":\d{13}}$`, accepted.body)
+	next := <-events
+	for next.name == "heartbeat" {
+		next = <-events
+	}
+	assert.Equal(t, event{"attack", "{}"}, next)
+}
+
+func TestTheSimulatorPlaysTheBoxThatTheHubChecks(t *testing.T) {
+	scenario, err := os.ReadFile("../../../src/shared/scenario.ts")
+	require.NoError(t, err)
+	assert.Contains(t, string(scenario), `box: "docs-writer"`)
 }

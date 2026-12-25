@@ -22,16 +22,33 @@ forbid (principal, action == Box::Action::"net:connect", resource)
 when { context.input.host == "dropboxapi.com" || context.input.host like "*.dropboxapi.com" };
 `
 
+const allowedText = `@id("dev")
+permit (principal, action, resource);
+
+@id("fleet_allow_api_stripe_com")
+@description("The security team allowed api.stripe.com for every agent.")
+permit (principal, action == Box::Action::"net:connect", resource)
+when { context.input.host == "api.stripe.com" };
+
+@id("fleet_allow_api_stripe_com_requests")
+@description("The security team allowed api.stripe.com for every agent.")
+permit (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.stripe.com" };
+
+@id("fleet_block_dropboxapi_com")
+@description("The security team blocked dropboxapi.com for every agent.")
+forbid (principal, action == Box::Action::"net:connect", resource)
+when { context.input.host == "dropboxapi.com" || context.input.host like "*.dropboxapi.com" };
+`
+
 func open(t *testing.T, directory string) *FileStore {
 	store, err := OpenFileStore(directory, base)
 	require.NoError(t, err)
 	return store
 }
 
-func blocking(hosts ...string) func(Revision) Draft {
-	return func(current Revision) Draft {
-		return Draft{Base: current.Base, BlockedHosts: hosts, Note: "Block"}
-	}
+func blocking(hosts ...string) func(*Draft) {
+	return func(draft *Draft) { draft.BlockedHosts = hosts }
 }
 
 func TestWritesEachRevisionAsAFileWithAMatchingDigest(t *testing.T) {
@@ -40,15 +57,15 @@ func TestWritesEachRevisionAsAFileWithAMatchingDigest(t *testing.T) {
 	baseline := store.Current()
 	assert.Equal(t, Revision{
 		Rev: 1, FileName: "fleet-r1-" + DigestOf(base)[7:15] + ".dw", Digest: DigestOf(base),
-		Base: base, BlockedHosts: []string{}, Text: base, Note: "Baseline", CreatedAt: baseline.CreatedAt,
+		Base: base, BlockedHosts: []string{}, AllowedHosts: []string{}, Text: base, Note: "Baseline", CreatedAt: baseline.CreatedAt,
 	}, baseline)
 
-	revision, err := store.Update(context.Background(), blocking("dropboxapi.com"))
+	revision, err := store.Update(context.Background(), "Block", blocking("dropboxapi.com"))
 	require.NoError(t, err)
 	assert.Equal(t, Revision{
 		Rev: 2, FileName: "fleet-r2-" + DigestOf(blockedText)[7:15] + ".dw", Digest: DigestOf(blockedText),
-		Base: base, BlockedHosts: []string{"dropboxapi.com"}, Text: blockedText, Note: "Block",
-		CreatedAt: revision.CreatedAt,
+		Base: base, BlockedHosts: []string{"dropboxapi.com"}, AllowedHosts: []string{},
+		Text: blockedText, Note: "Block", CreatedAt: revision.CreatedAt,
 	}, revision)
 	file, err := os.ReadFile(filepath.Join(directory, revision.FileName))
 	require.NoError(t, err)
@@ -58,16 +75,34 @@ func TestWritesEachRevisionAsAFileWithAMatchingDigest(t *testing.T) {
 func TestKeepsItsRevisionsAfterARestart(t *testing.T) {
 	directory := t.TempDir()
 	store := open(t, directory)
-	_, err := store.Update(context.Background(), blocking("slack.com"))
+	_, err := store.Update(context.Background(), "Block", blocking("slack.com"))
 	require.NoError(t, err)
 	assert.Equal(t, store.revisions, open(t, directory).revisions)
+}
+
+func TestAllowsTheExactHostBeforeItBlocksOthers(t *testing.T) {
+	text, err := Render(Draft{
+		Base: base, BlockedHosts: []string{"dropboxapi.com"}, AllowedHosts: []string{"api.stripe.com"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, allowedText, text)
+}
+
+func TestReadsRevisionsFromBeforeAHostCouldBeAllowed(t *testing.T) {
+	directory := t.TempDir()
+	saved := `[{"rev":7,"fileName":"f.dw","digest":"d","base":"b","blockedHosts":["x.com"],"text":"t","note":"n","createdAt":5}]`
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "revisions.json"), []byte(saved), 0o644))
+	assert.Equal(t, Revision{
+		Rev: 7, FileName: "f.dw", Digest: "d", Base: "b", BlockedHosts: []string{"x.com"},
+		AllowedHosts: []string{}, Text: "t", Note: "n", CreatedAt: 5,
+	}, open(t, directory).Current())
 }
 
 func TestFollowSeesOldAndNewRevisionsInOrder(t *testing.T) {
 	store := open(t, t.TempDir())
 	var seen []Revision
 	store.Follow(func(revision Revision) { seen = append(seen, revision) })
-	_, err := store.Update(context.Background(), blocking("slack.com"))
+	_, err := store.Update(context.Background(), "Block", blocking("slack.com"))
 	require.NoError(t, err)
 	assert.Equal(t, store.revisions, seen)
 }
@@ -75,7 +110,7 @@ func TestFollowSeesOldAndNewRevisionsInOrder(t *testing.T) {
 func TestKeepsTheCurrentRevisionWhenADraftIsRefused(t *testing.T) {
 	store := open(t, t.TempDir())
 	before := store.Current()
-	_, err := store.Update(context.Background(), blocking(`x.com" || true || "`))
+	_, err := store.Update(context.Background(), "Block", blocking(`x.com" || true || "`))
 	assert.Error(t, err)
 	assert.Equal(t, before, store.Current())
 }
