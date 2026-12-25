@@ -7,7 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ageOf, type FleetBox } from "@/lib/fleet-model"
 import { publishPolicy, type FleetView } from "@/lib/fleet-store"
 import { cn } from "@/lib/utils"
-import { comparePaths, predict } from "@/shared/attack-paths"
+import { comparePaths } from "@/shared/attack-paths"
 import { parsePolicy, type Rule } from "@/shared/dogwood"
 import { compare } from "@/shared/policy-reading"
 import { renderPolicy } from "@/shared/policy"
@@ -217,10 +217,7 @@ function DraftCheck({
   }
   const before = read(current.text)
   const changes = "rules" in before ? compare(before.rules, after.rules) : []
-  const paths =
-    "rules" in before
-      ? comparePaths(predict(before.rules), predict(after.rules))
-      : []
+  const paths = "rules" in before ? comparePaths(before.rules, after.rules) : []
   return (
     <div role="status" className="space-y-2 text-sm">
       <p className="flex items-start gap-2">

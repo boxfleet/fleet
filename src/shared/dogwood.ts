@@ -436,7 +436,6 @@ function holds(when: Expression, input: Record<string, string>): boolean {
   }
 }
 
-/** `undefined` when the request does not say enough to decide. */
 function applies(
   rule: Rule,
   action: string,
@@ -469,8 +468,7 @@ export function evaluate(
   }
 }
 
-/** A rule that `evaluate` left out and that would change its outcome if it applies. */
-export function doubtOf(
+export function undecidedRule(
   rules: Rule[],
   action: string,
   input: Record<string, string>

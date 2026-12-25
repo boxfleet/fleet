@@ -42,9 +42,7 @@ function Cell({ cell }: { cell: PathCell }) {
       : prediction?.cause === "log_only"
         ? Eye
         : LockOpen
-  const text = `${box.name}: ${pathLabel(state)}. ${reasonOf(cell)}.`
-    .replace("..", ".")
-    .concat(inUse ? " The box uses this app." : "")
+  const text = `${box.name}: ${pathLabel(state)}. ${reasonOf(cell)}.${inUse ? " The box uses this app." : ""}`
   return (
     <span
       role="img"
@@ -107,7 +105,7 @@ export function PathsView({
           </h2>
           <p className="text-sm text-muted-foreground">
             If someone takes control of an agent, these are the ways to do harm.
-            The page reads the policy that each box loaded. No box tried the
+            The page reads the policy that each box loaded. It does not try the
             paths.
           </p>
           {onlyLogged.length > 0 && (
@@ -207,7 +205,7 @@ export function PathsView({
 }
 
 function Row({
-  row: { path, cells, blockable: app },
+  row: { path, cells, blockableApp: app },
   onPath,
   onPreview,
 }: {

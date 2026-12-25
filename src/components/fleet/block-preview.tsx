@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { effectOfBlock, type Flow } from "@/lib/flows"
 import { blockHosts } from "@/lib/fleet-store"
-import { comparePaths, predict } from "@/shared/attack-paths"
+import { comparePaths } from "@/shared/attack-paths"
 import { parsePolicy } from "@/shared/dogwood"
 import { renderPolicy } from "@/shared/policy"
 import { TREND_MINUTES } from "@/shared/trend"
@@ -14,12 +14,11 @@ import { serviceById, ServiceLogo } from "./marks"
 
 const boxCount = (count: number) => `${count} ${count === 1 ? "box" : "boxes"}`
 
-/** The attack paths that the block closes, as this page reads the policy. */
-function closedBy(desired: Revision, domains: string[]): string[] {
+function pathsClosedBy(desired: Revision, domains: string[]): string[] {
   const { text, base, blockedHosts, allowedHosts } = desired
   try {
     const next = renderPolicy(base, [...blockedHosts, ...domains], allowedHosts)
-    return comparePaths(predict(parsePolicy(text)), predict(parsePolicy(next)))
+    return comparePaths(parsePolicy(text), parsePolicy(next))
       .filter(({ before }) => before === "open")
       .map(({ path }) => path.title)
   } catch {
@@ -42,7 +41,7 @@ export function BlockPreview({
   const [busy, setBusy] = useState(false)
   const service = serviceById(app)
   const closes = useMemo(
-    () => (desired ? closedBy(desired, serviceById(app).domains) : []),
+    () => (desired ? pathsClosedBy(desired, serviceById(app).domains) : []),
     [desired, app]
   )
   const { calls, stopped, continues } = effectOfBlock(flows, app)

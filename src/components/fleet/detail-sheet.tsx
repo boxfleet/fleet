@@ -469,6 +469,7 @@ export function DetailSheet({
     selection?.kind === "box"
       ? boxes.find(({ run }) => run.runId === selection.runId)
       : undefined
+  const currentRules = useRules(view)
   const path =
     selection?.kind === "path"
       ? paths.find((row) => row.path.id === selection.id)
@@ -501,6 +502,7 @@ export function DetailSheet({
         {selection?.kind === "path" && path && (
           <PathDetail
             row={path}
+            currentRules={currentRules}
             onBox={(runId) => onSelect({ kind: "box", runId })}
             onRule={onRule}
             onPreview={onPreview}

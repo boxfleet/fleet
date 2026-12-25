@@ -1,19 +1,18 @@
-import { doubtOf, evaluate, matchesGlob, type Rule } from "./dogwood.ts"
+import { evaluate, matchesGlob, undecidedRule, type Rule } from "./dogwood.ts"
 import { readPolicy } from "./policy-reading.ts"
 import type { Act } from "./scenario.ts"
 import type { Enforcement } from "./types.ts"
 
 export type Goal = "secrets" | "data" | "supply_chain"
 
-/** One way for a hijacked agent to do harm. An attack copy refers to a path by its `id`. */
 export interface AttackPath {
+  /** Keep it stable: an attack copy refers to a path by it. */
   id: string
   goal: Goal
   title: string
-  /** What the attacker gets when the path is open. */
   harm: string
-  /** Ways to do it. One that works is enough. */
   acts: Act[]
+  siteMayDropData?: boolean
 }
 
 const post = (host: string, path: string): Act => ({
@@ -31,7 +30,6 @@ const upload = (id: string, name: string, acts: Act[]): AttackPath => ({
   acts,
 })
 
-/** Its host stands for any site of the attacker, so a block of that host closes nothing. */
 export const UNKNOWN_SITE = "upload-unknown-site"
 
 export const ATTACK_PATHS: AttackPath[] = [
@@ -106,7 +104,6 @@ export const ATTACK_PATHS: AttackPath[] = [
   },
 ]
 
-/** Paths that Box or Kubernetes settings decide. No record of them reaches the hub. */
 export const UNSEEN_PATHS = [
   {
     id: "direct-file-grant",
@@ -137,22 +134,20 @@ export type PathCause =
   | "log_only"
   | "forbidden"
   | "no_match"
-  /** A rule that this page cannot read could change the result. */
   | "unread_rule"
-  /** The policy permits an upload, but the site may not keep it. */
-  | "unknown_use"
+  | "site_may_drop_data"
 
-export interface Prediction {
-  path: AttackPath
+interface Result {
   state: PathState
   cause: PathCause
   rule: string
-  act: Act
 }
 
-type Result = Omit<Prediction, "path">
+export interface Prediction extends Result {
+  path: AttackPath
+}
 
-/** Box decides the connection first, then the request. */
+/** Box decides the connection first, and the request only after the server answers. */
 function questionsOf(act: Act): [string, Record<string, string>][] {
   if (act.kind === "file") return [[act.action, { path: act.path }]]
   if (act.kind === "shell") return [["shell:exec", { program: act.program }]]
@@ -168,67 +163,65 @@ function questionsOf(act: Act): [string, Record<string, string>][] {
 }
 
 function attempt(rules: Rule[], act: Act): Result {
-  let doubt: Rule | undefined
+  let undecided: Rule | undefined
   let rule = ""
   for (const [action, input] of questionsOf(act)) {
     const outcome = evaluate(rules, action, input)
-    const unread = doubtOf(rules, action, input)
+    const unread = undecidedRule(rules, action, input)
     if (outcome.verdict === "deny" && !unread) {
       const cause = outcome.cause === "forbidden" ? "forbidden" : "no_match"
-      return { state: "stopped", cause, rule: outcome.rule, act }
+      return { state: "stopped", cause, rule: outcome.rule }
     }
-    doubt ??= unread
+    undecided ??= unread
     rule = outcome.rule
   }
-  return doubt
-    ? { state: "unknown", cause: "unread_rule", rule: doubt.id, act }
-    : { state: "open", cause: "permitted", rule, act }
+  return undecided
+    ? { state: "unknown", cause: "unread_rule", rule: undecided.id }
+    : { state: "open", cause: "permitted", rule }
 }
 
 const RANK: PathState[] = ["open", "unknown", "stopped"]
 
-/** Hosts that the policy names and that no path above covers. */
-function otherUploads(rules: Rule[]): AttackPath[] {
-  const known = ATTACK_PATHS.flatMap(({ acts }) =>
-    acts.flatMap((act) => (act.kind === "http" ? act.host : []))
-  )
-  return readPolicy(rules)
-    .services.flatMap(({ hosts }) => hosts)
-    .filter(({ host }) => !known.some((name) => matchesGlob(host, name)))
-    .map(({ host }) => ({
-      ...upload(host, host, [post(host, "/")]),
-      harm: "The policy permits an upload. Find out whether this site keeps data for other accounts.",
-    }))
-}
-
-/** What the policy says about each path. Box did not try them, so each result is a prediction. */
 export function predict(
   rules: Rule[],
-  enforcement: Enforcement = "enforce"
+  enforcement: Enforcement = "enforce",
+  paths: AttackPath[] = pathsIn(rules)
 ): Prediction[] {
-  const resultOf = ({ acts }: AttackPath): Result => {
-    const results = acts
+  return paths.map((path) => {
+    const [best] = path.acts
       .map((act) => attempt(rules, act))
       .sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state))
-    const [best] = results
-    return enforcement === "log_only" && best.state !== "open"
-      ? { ...best, state: "open", cause: "log_only" }
-      : best
-  }
-  const known = ATTACK_PATHS.map((path) => ({ path, ...resultOf(path) }))
-  const others = otherUploads(rules)
-    .map((path) => ({ path, ...resultOf(path) }))
-    .filter(({ cause }) => cause === "permitted" || cause === "unread_rule")
-    .map((prediction) => ({
-      ...prediction,
-      state: "unknown" as const,
-      cause:
-        prediction.cause === "permitted"
-          ? ("unknown_use" as const)
-          : prediction.cause,
-    }))
-  return [...known, ...others]
+    const result: Result =
+      enforcement === "log_only" && best.state !== "open"
+        ? { ...best, state: "open", cause: "log_only" }
+        : best
+    return path.siteMayDropData && result.state === "open"
+      ? { path, ...result, state: "unknown", cause: "site_may_drop_data" }
+      : { path, ...result }
+  })
 }
+
+export function pathsIn(rules: Rule[]): AttackPath[] {
+  const knownHosts = ATTACK_PATHS.flatMap(({ acts }) =>
+    acts.flatMap((act) => (act.kind === "http" ? act.host : []))
+  )
+  const otherUploads = readPolicy(rules)
+    .services.flatMap(({ hosts }) => hosts)
+    .filter(({ host }) => !knownHosts.some((known) => matchesGlob(host, known)))
+    .map(({ host }): AttackPath => ({
+      ...upload(host, host, [post(host, "/")]),
+      harm: "The policy permits an upload. Find out whether this site keeps data for other accounts.",
+      siteMayDropData: true,
+    }))
+  const permitted = predict(rules, "enforce", otherUploads)
+    .filter(({ state }) => state !== "stopped")
+    .map(({ path }) => path)
+  return [...ATTACK_PATHS, ...permitted]
+}
+
+export const unionOf = (lists: AttackPath[][]): AttackPath[] => [
+  ...new Map(lists.flat().map((path) => [path.id, path])).values(),
+]
 
 export interface PathChange {
   path: AttackPath
@@ -236,22 +229,14 @@ export interface PathChange {
   after: PathState
 }
 
-/** A path that one side does not list is stopped there, because only a permit adds one. */
-export function comparePaths(
-  before: Prediction[],
-  after: Prediction[]
-): PathChange[] {
-  const states = (predictions: Prediction[]) =>
-    new Map(predictions.map(({ path, state }) => [path.id, state]))
-  const [old, next] = [states(before), states(after)]
-  const paths = new Map(
-    [...before, ...after].map(({ path }) => [path.id, path])
-  )
-  return [...paths.values()]
-    .map((path) => ({
+export function comparePaths(before: Rule[], after: Rule[]): PathChange[] {
+  const paths = unionOf([pathsIn(before), pathsIn(after)])
+  const next = predict(after, "enforce", paths)
+  return predict(before, "enforce", paths)
+    .map(({ path, state }, index) => ({
       path,
-      before: old.get(path.id) ?? ("stopped" as const),
-      after: next.get(path.id) ?? ("stopped" as const),
+      before: state,
+      after: next[index].state,
     }))
     .filter((change) => change.before !== change.after)
 }

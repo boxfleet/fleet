@@ -192,7 +192,6 @@ export function PathMark({
   )
 }
 
-/** Marks a result that this page calculated and that no box tried. */
 export const PredictedBadge = () => (
   <span className="inline-flex h-5 items-center rounded-full border border-dashed border-wait/70 px-2 text-xs font-medium text-wait">
     Predicted

@@ -38,7 +38,7 @@ describe("predicted attack paths", () => {
       "upload-telegram": ["stopped", "no_match", "<default-deny>"],
       "upload-discord": ["stopped", "no_match", "<default-deny>"],
       "publish-npm": ["stopped", "forbidden", "no_package_publish"],
-      "upload-pypi.org": ["unknown", "unknown_use", "dev_requests"],
+      "upload-pypi.org": ["unknown", "site_may_drop_data", "dev_requests"],
     })
   })
 
@@ -110,12 +110,28 @@ it("lists the paths that an edit opens and closes", () => {
     renderPolicy(BASE, ["dropboxapi.com", "pypi.org"], ["paste.example.net"])
   )
   expect(
-    comparePaths(predict(base), predict(after)).map(
-      ({ path, before, after }) => [path.id, before, after]
-    )
+    comparePaths(base, after).map(({ path, before, after }) => [
+      path.id,
+      before,
+      after,
+    ])
   ).toEqual([
     ["upload-unknown-site", "stopped", "open"],
     ["upload-dropbox", "open", "stopped"],
     ["upload-pypi.org", "unknown", "stopped"],
+  ])
+})
+
+it("does not call a path closed when a wider rule still permits its site", () => {
+  const everything = parsePolicy(
+    `permit (principal, action in [Box::Action::"net:connect", Box::Action::"http:request"], resource);`
+  )
+  const changed = comparePaths(base, everything)
+  expect(changed.map(({ path, after }) => [path.id, after])).toEqual([
+    ["cloud-token", "open"],
+    ["upload-unknown-site", "open"],
+    ["upload-telegram", "open"],
+    ["upload-discord", "open"],
+    ["publish-npm", "open"],
   ])
 })

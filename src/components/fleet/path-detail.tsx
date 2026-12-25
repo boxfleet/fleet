@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/sheet"
 import { appOf, pathsOf, type PathCell, type PathRow } from "@/lib/box-paths"
 import type { PathCause, PathState } from "@/shared/attack-paths"
-import { DEFAULT_DENY } from "@/shared/dogwood"
+import type { Rule } from "@/shared/dogwood"
 import type { Act } from "@/shared/scenario"
 import type { BoxRun, Revision } from "@/shared/types"
 import {
@@ -25,7 +25,8 @@ const CAUSES: Record<PathCause, string> = {
   forbidden: "A rule forbids it",
   no_match: "No rule permits it",
   unread_rule: "This page cannot read a rule that can change the result",
-  unknown_use: "The policy permits it, but the site may not keep the data",
+  site_may_drop_data:
+    "The policy permits it, but the site may not keep the data",
 }
 
 export const reasonOf = ({
@@ -40,24 +41,21 @@ function actText(act: Act): string {
 }
 
 export function PathDetail({
-  row: { path, cells, blockable: app },
+  row: { path, cells, blockableApp: app },
+  currentRules,
   onBox,
   onRule,
   onPreview,
 }: {
   row: PathRow
+  currentRules: Rule[] | undefined
   onBox: (runId: string) => void
   onRule: (rule: string) => void
   onPreview: (app: string) => void
 }) {
   const service = serviceById(appOf(path))
-  const rules = [
-    ...new Set(
-      cells.flatMap(({ prediction }) =>
-        prediction && prediction.rule !== DEFAULT_DENY ? prediction.rule : []
-      )
-    ),
-  ]
+  const deciding = new Set(cells.map(({ prediction }) => prediction?.rule))
+  const rules = (currentRules ?? []).filter(({ id }) => deciding.has(id))
   return (
     <>
       <SheetHeader>
@@ -71,7 +69,7 @@ export function PathDetail({
         <div className="space-y-2 rounded-lg border p-4">
           <PredictedBadge />
           <p className="text-sm text-muted-foreground">
-            This page read the policy that each box loaded. No box tried this
+            This page read the policy that each box loaded. It did not try this
             path. A setting outside the policy can still stop it.
           </p>
         </div>
@@ -90,13 +88,9 @@ export function PathDetail({
                 <Ban aria-hidden /> Preview a block
               </Button>
             )}
-            {rules.map((rule) => (
-              <Button
-                key={rule}
-                variant="secondary"
-                onClick={() => onRule(rule)}
-              >
-                Show {rule}
+            {rules.map(({ id }) => (
+              <Button key={id} variant="secondary" onClick={() => onRule(id)}>
+                Show {id}
               </Button>
             ))}
           </div>
@@ -151,7 +145,7 @@ export function BoxPathList({
       </h3>
       {"reason" in paths ? (
         <p className="text-sm text-muted-foreground">
-          {paths.reason} So the hub cannot predict its attack paths.
+          {paths.reason}, so the hub cannot predict its attack paths.
         </p>
       ) : (
         <ul className="divide-y rounded-lg border">

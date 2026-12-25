@@ -107,8 +107,8 @@ and the call counts per destination. The hub forgets a box after 24 hours withou
 | Stopped | A rule forbids the attempt, or no rule permits it |
 | Unknown | The hub does not know the policy of the box, a rule is not readable, or the site may not keep the data |
 
-Every result is **predicted**. The page evaluates the policy with its own code, not with Box, and no box tries the
-attempt. The list of paths is in `src/shared/attack-paths.ts`. It does not cover every attack.
+Every result is **predicted**. The page evaluates the policy with its own code, not with Box, and does not try the
+path. The list of paths is in `src/shared/attack-paths.ts`. It does not cover every attack.
 
 The hub cannot see what `box.toml`, the pod or the kernel allows, such as a direct file grant or a tool with
 `contain_egress = false`. The tab lists these paths apart, so a box without open paths is not proven safe.
