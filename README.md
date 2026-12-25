@@ -16,7 +16,8 @@ npm run dev
 ```
 
 Open http://localhost:5188. The page shows the boxes that report to the hub, and nothing else. To see one,
-[run a real box](#run-a-real-box) or [connect your own](#connect-your-own-box). `npm run dev` starts two processes:
+[run a real box](#run-a-real-box), [run a few on Kubernetes](#run-real-boxes-on-kubernetes) or
+[connect your own](#connect-your-own-box). `npm run dev` starts two processes:
 
 | Process | What it does |
 | --- | --- |
@@ -93,6 +94,25 @@ policy permits does leave your machine.
 - Box asks the policy about a file only when its own shell or Python reads it. A path that `[agent.filesystem]`
   grants is open to every other program, without a decision and without a record.
 - Box refuses to start when the path of its run folder is too long. Use a short `--name` in a deep folder.
+
+## Run real boxes on Kubernetes
+
+`npm run boxes` runs four real boxes in pods on a local [kind](https://kind.sigs.k8s.io/) cluster. It stands in for the
+Box Operator: each new policy becomes a rollout. An init container first loads the policy in a box that does nothing.
+When Box refuses the policy, the old pod keeps its last good one, and the UI shows Box's error after a minute.
+
+1. Get the Linux archive of Box v0.4.1 for the platform of your Docker host, check the SHA-256, and save it as
+   `.box/linux/box.tar.gz`.
+2. Start the app with `npm run dev`.
+3. In a second terminal, run `npm run boxes`. It creates the kind cluster `strands-fleet`. To use a cluster that you
+   have, pass its kind name: `npm run boxes -- --cluster my-cluster`.
+
+- The pods need user namespaces and an unmasked `/proc`, so the cluster needs Kubernetes 1.33 or later.
+- The pods run without privilege. They send telemetry to `host.docker.internal:4318`, which Docker Desktop provides.
+- The agents send anonymous GET requests to public hosts, one every eight seconds. They use no model and no credential.
+- These boxes do not play the demo attack yet.
+- Ctrl+C stops the rollouts, but the pods stay. `npm run boxes:down` deletes the cluster `strands-fleet`. In a cluster
+  of your own, delete the namespace `strands-fleet`.
 
 ## Connect your own box
 

@@ -1,0 +1,18 @@
+# scripts/kind-boxes.ts fills the {{...}} values.
+name = {{name}}
+box_dir = "/work/state"
+policy = {{policy}}
+
+[agent]
+command = ["/usr/bin/bash", "--noprofile", "--norc", "/work/agent.sh"]
+workspace = "/work/home/project"
+env = { PATH = "/usr/bin", HOME = "/work/home", LANG = "C.UTF-8", URLS = {{urls}} }
+
+[agent.filesystem]
+read_file = ["/work/agent.sh"]
+exec = ["/usr/bin/curl"]
+
+[telemetry.fleet]
+kind = "otlp"
+destination = {{hub}}
+headers = { x-fleet-box = {{name}}, x-fleet-group = {{group}}, x-fleet-agent = "custom" }

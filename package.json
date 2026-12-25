@@ -16,7 +16,9 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc -b",
     "preview": "vite preview",
-    "box": "tsx scripts/fleet-runner.ts"
+    "box": "tsx scripts/fleet-runner.ts",
+    "boxes": "tsx scripts/kind-boxes.ts",
+    "boxes:down": "kind delete cluster --name strands-fleet --kubeconfig .box/strands-fleet.kubeconfig"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
