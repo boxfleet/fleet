@@ -21,6 +21,22 @@ Open http://localhost:5188. `npm run dev` starts three processes:
 
 Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 
+## What you can do
+
+| Tab | Use it to |
+| --- | --- |
+| Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
+| Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
+| Fleet | See the status of each box |
+| Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts that the draft changes |
+
+- **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
+  boxes, before you publish it.
+- **Allow a host.** The details of a denied app offer a rule for the exact host.
+- **Watch a rollout.** In 3D, each shield opens when you publish and closes only when its box reports the new policy.
+- **Simulate an attack.** One simulated agent tries to read `.env` and to send data out. The result of each step
+  comes from the records that its box sends, so a policy with a gap shows the gap. No request leaves the machine.
+
 ## Run a real box
 
 `npm run box` stands in for the Box Operator on one machine. It runs one real box, tests every new policy
@@ -70,7 +86,10 @@ and the call counts per destination. The hub forgets a box after 24 hours withou
 
 ## Limits
 
-- The hub does not validate Dogwood. A box refuses a policy that it cannot load.
+- The page reads the common part of Dogwood. It names the rules that it cannot read and leaves them out of the
+  summary. The hub does not validate a policy, and only a box decides whether it loads.
+- The trends cover 15 minutes, and a hub restart clears them.
+- Each tab of the browser keeps one connection open. A browser allows about six for one address, so a seventh tab waits.
 - Box does not resend failed exports, so counts can be low.
 - The hub has no authentication. It binds to loopback and rejects other Host and Origin values.
 - Any local process can send records with any box name, so the names and counts are not proof of identity.

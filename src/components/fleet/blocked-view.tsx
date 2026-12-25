@@ -142,6 +142,9 @@ export function BlockedView({
                         />
                         <span className="truncate text-sm font-medium">
                           {summaryOf(latest)}
+                          <span className="block text-xs font-normal text-muted-foreground md:hidden">
+                            {name}
+                          </span>
                         </span>
                       </button>
                       <span className="flex min-w-0 items-center gap-2 text-sm max-md:hidden">
