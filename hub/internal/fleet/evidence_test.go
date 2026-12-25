@@ -94,7 +94,7 @@ func withoutInternals(findings []fleet.Finding) []fleet.Finding {
 		public = append(public, fleet.Finding{
 			ID: f.ID, Kind: f.Kind, FirstAt: f.FirstAt, LastAt: f.LastAt, Count: f.Count, BytesSent: f.BytesSent,
 			Network: f.Network, BoxName: f.BoxName, Binary: f.Binary, Address: f.Address, Port: f.Port,
-			Host: f.Host, Declared: f.Declared,
+			Host: f.Host, Declared: f.Declared, Program: f.Program,
 		})
 	}
 	return public
@@ -220,6 +220,32 @@ func TestCountsRepeatedAndGrowingConnectionsOnce(t *testing.T) {
 	}}, withoutInternals(f.Snapshot().Findings))
 }
 
+func TestNamesAProgramOnlyWhenBoxStartedIt(t *testing.T) {
+	cases := []struct{ name, started, binary, want string }{
+		{"the same file", "/opt/tool", "/opt/tool", "/opt/tool"},
+		{"a file in the home folder", "~/bin/tool", "/home/agent/bin/tool", "~/bin/tool"},
+		{"a file of root", "~/bin/tool", "/root/bin/tool", "~/bin/tool"},
+		{"a system file with the same ending", "~/bin/tool", "/usr/bin/tool", ""},
+		{"another file", "/opt/tool", "/opt/other", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, c := linked(t, true)
+			f.Ingest(checkout.Records(t, boxtest.Request(map[string]any{
+				"strands.box.policy.action": "shell:spawn", "strands.box.policy.resource": tc.started,
+				"server.address": nil, "http.request.method": nil,
+			}).After(9*time.Second)))
+			f.Ingest(sensor.Records(t, boxtest.Connection("d", map[string]any{
+				"box_sensor.connection.role": "direct", "process.executable.path": tc.binary,
+				"box_sensor.connection.started_at": startedAt(10 * time.Second), "box_sensor.connection.bytes_sent": 9,
+			})))
+			want := finding(fleet.Direct, 10*time.Second, 9, "")
+			want.ID, want.Binary, want.Program = "direct containerd://aa "+tc.binary+" 192.0.2.1:443 ", tc.binary, tc.want
+			assert.Equal(t, []fleet.Finding{want}, withoutInternals(settle(f, c).Findings))
+		})
+	}
+}
+
 func TestAcceptsOldRecordsAgainAfterASensorRestart(t *testing.T) {
 	f, c := linked(t, true)
 	denied := call{at: 10 * time.Second, host: "evil.test", verdict: "deny"}
@@ -336,6 +362,7 @@ func TestChecksARealBoxWithARealSensor(t *testing.T) {
 		ID: snapshot.Findings[0].ID, Kind: fleet.Direct, FirstAt: 1798194738272, LastAt: 1798194738272,
 		Count: 1, BytesSent: 1795, Network: network, BoxName: snapshot.Runs[0].BoxName,
 		Binary: "/opt/fixture/direct-client", Address: "10.96.78.35", Port: 18443, Declared: true,
+		Program: "/opt/fixture/direct-client",
 	}}, withoutInternals(snapshot.Findings))
 	proofs := map[string]fleet.Proof{}
 	for _, denial := range snapshot.Denials {

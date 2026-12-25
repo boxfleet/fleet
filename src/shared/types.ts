@@ -132,6 +132,8 @@ export interface Finding {
   host?: string
   /** True when Box reported a tool that runs outside its gateway. */
   declared: boolean
+  /** How Box names the program, when Box started it. A policy can stop only such a program. */
+  program?: string
 }
 
 export interface Sensor {

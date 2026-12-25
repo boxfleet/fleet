@@ -6,10 +6,11 @@ const FIELDS: Record<string, string> = {
   path: "path",
   method: "method",
   program: "program",
+  program_path: "program",
   ip4: "address",
   port: "port",
 }
-const TARGETS = new Set(["host", "path", "program", "ip4"])
+const TARGETS = new Set(["host", "path", "program", "program_path", "ip4"])
 
 export interface RuleReading {
   /** What the rule covers, such as hosts or paths. Empty when it covers everything. */

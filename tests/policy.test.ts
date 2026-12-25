@@ -15,7 +15,12 @@ import {
   sentenceOf,
   serviceReach,
 } from "../src/shared/policy-reading.ts"
-import { renderPolicy } from "../src/shared/policy.ts"
+import {
+  blockProgram,
+  programBlock,
+  renderPolicy,
+  unblockProgram,
+} from "../src/shared/policy.ts"
 
 const BASE = readFileSync(
   join(import.meta.dirname, "../policy/base.dw"),
@@ -180,5 +185,58 @@ describe("parsing", () => {
       '"',
       "open",
     ])
+  })
+})
+
+describe("a block of a program", () => {
+  const tool = "/opt/tools/direct-client"
+
+  it("adds one rule that the page can read and take out again", () => {
+    const base = blockProgram(BASE, tool)
+    const rules = parsePolicy(base)
+    expect({
+      block: programBlock(rules, tool),
+      other: programBlock(rules, "/opt/tools/other"),
+      sentence: sentenceOf(rules.at(-1)!),
+      removed: unblockProgram(base, tool).trimEnd(),
+    }).toEqual({
+      block: {
+        rule: "fleet_block_program__opt_tools_direct_client",
+        removable: true,
+      },
+      other: undefined,
+      sentence: "Agents cannot start /opt/tools/direct-client.",
+      removed: BASE.trimEnd(),
+    })
+  })
+
+  it("keeps the rules around it when it goes", () => {
+    const both = blockProgram(blockProgram(BASE, tool), "~/bin/other")
+    expect(parsePolicy(unblockProgram(both, tool)).map(({ id }) => id)).toEqual(
+      [
+        ...parsePolicy(BASE).map(({ id }) => id),
+        "fleet_block_program___bin_other",
+      ]
+    )
+  })
+
+  it("does not offer to remove a rule that a person wrote", () => {
+    const own = parsePolicy(`@id("no_tools")
+forbid (principal, action == Box::Action::"shell:spawn", resource);`)
+    expect(programBlock(own, tool)).toEqual({
+      rule: "no_tools",
+      removable: false,
+    })
+  })
+
+  it("refuses a name that could change the policy", () => {
+    for (const name of [
+      'x" }; permit (principal, action, resource);//',
+      '/opt/a" || true',
+      "/opt/a\nb",
+      "tool",
+      "",
+    ])
+      expect(() => blockProgram(BASE, name)).toThrow("Not a plain path")
   })
 })

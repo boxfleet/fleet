@@ -176,7 +176,7 @@ export function BlockedView({
                       className={cn(
                         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 px-4 py-2.5 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_75px_64px_72px_104px]",
                         hasSensors &&
-                          "lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_132px_75px_64px_72px_104px]"
+                          "lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)_minmax(0,4fr)_152px_75px_64px_72px_104px]"
                       )}
                     >
                       <button
@@ -261,7 +261,7 @@ export function BlockedView({
             Bars show the last {TREND_MINUTES} minutes. Counts start when the
             hub starts.
             {hasSensors &&
-              " “No data left” means that a network sensor watched the box and saw it send nothing for this call."}
+              " “0 bytes sent” means that a network sensor watched these denied calls and saw no data leave the box. “Checked” counts the calls that it could match."}
           </p>
         )}
       </div>

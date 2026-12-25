@@ -54,7 +54,10 @@ Run `npm run hub` and `npm run web` without `sim` to see real boxes only.
 - **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they
   also show which boxes still send data, and those boxes get an amber line on the map.
 - **See what goes around Box.** A dashed red line on the map shows a tool that connects without Box.
-- **Check a denial.** The Blocked tab shows whether a sensor saw data leave.
+- **Block a tool that goes around Box.** The Observed tab adds a rule that stops Box from starting the tool. A block of
+  its address would not help, because its traffic does not go through Box. The tab offers this only for a program that
+  Box reported to start. The rule is part of the base policy, and the same tab removes it.
+- **Check a denial.** The Blocked tab shows how many denied calls a sensor checked, and whether it saw data leave.
 - **Watch a rollout.** In 3D, each shield opens when you publish and closes only when its box reports the new policy.
 - **Simulate an attack.** Pick a box. Its agent reads a poisoned issue, then tries to read `.env` and to send data
   out. The same attack then plays on a box in the other mode (enforced or log-only), and the two results stand side

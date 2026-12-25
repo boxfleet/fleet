@@ -7,19 +7,19 @@ test("a proof never hides data that left or a call that nobody checked", () => {
   const cases: [Proof, ReturnType<typeof proofOf>][] = [
     [
       { held: 4, sent: 0, unclear: 0 },
-      { result: "held", text: "No data left 4×" },
+      { result: "held", text: "0 bytes sent", note: "Checked 4×" },
     ],
     [
       { held: 4, sent: 1, unclear: 2 },
-      { result: "sent", text: "Data left 1×" },
+      { result: "sent", text: "Data was sent 1×" },
     ],
     [
       { held: 4, sent: 0, unclear: 2 },
-      { result: "held", text: "No data left 4×", note: "2× not clear" },
+      { result: "held", text: "0 bytes sent", note: "Checked 4 of 6" },
     ],
     [
       { held: 0, sent: 0, unclear: 3 },
-      { result: "unclear", text: "Not clear" },
+      { result: "unclear", text: "Not confirmed" },
     ],
   ]
   expect(cases.map(([proof]) => proofOf(proof))).toEqual(

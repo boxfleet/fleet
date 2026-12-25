@@ -309,7 +309,12 @@ export default function App() {
             value="observed"
             className="flex min-h-0 flex-1 flex-col"
           >
-            <ObservedView view={view} boxes={boxes} onBox={openBox} />
+            <ObservedView
+              view={view}
+              boxes={boxes}
+              onBox={openBox}
+              onApp={openApp}
+            />
           </TabsContent>
           <TabsContent value="paths" className="flex min-h-0 flex-1 flex-col">
             <PathsView
