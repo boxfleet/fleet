@@ -113,6 +113,12 @@ give the hub a name, a group and an agent type. `POST /api/profiles` does the sa
 
 Point the box's policy at the current `.dw` file in `data/`. A box loads a new policy the next time it starts.
 
+## Draft and test a policy change
+
+Two command-line tools work on what the boxes recorded. `discover` drafts a policy that permits only what an agent used.
+`box-policy-simulate` shows which recorded decisions a new policy would change, with the policy engine of Box itself.
+See [Draft and test a policy change](docs/policy-changes.md).
+
 ## What the statuses mean
 
 | Status | Meaning |
@@ -167,6 +173,8 @@ npm test
 version, run `npx tsx scripts/pin-box-format.ts <git ref>`.
 
 `tests/fixtures/real-box-v0.4.1.jsonl` holds what a real Box v0.4.1 sent for five `curl` requests.
+
+The hub and the simulator have their own tests: `make -C hub test` and `make -C simulator test`.
 
 ## Third-party files
 

@@ -1,0 +1,20 @@
+[package]
+name = "box-policy-simulate"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Compares two Strands Box policies on recorded decisions with the policy engine of Box, before a rollout."
+
+[dependencies]
+# The tag is the Box release whose decisions this tool repeats. Change it together with BOX_VERSION.
+strands-box-policy = { git = "https://github.com/strands-agents/box", tag = "v0.4.1" }
+cedar-policy = "=4.11.0"
+dogwood-language = "=1.1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+
+[profile.release]
+strip = true
