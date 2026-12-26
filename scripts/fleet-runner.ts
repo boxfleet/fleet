@@ -164,9 +164,9 @@ function attack() {
 async function playAttacks() {
   for (;;) {
     try {
-      for await (const { name, data } of hubEvents(options.hub, [
-        options.name,
-      ])) {
+      for await (const { name, data } of hubEvents(options.hub, {
+        plays: [options.name],
+      })) {
         if (name !== "attack") continue
         if ((data as AttackEvent).box !== options.name) continue
         log("the agent plays the demo attack")

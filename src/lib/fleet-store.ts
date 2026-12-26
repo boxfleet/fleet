@@ -1,19 +1,22 @@
 import { useSyncExternalStore } from "react"
 
 import { trim } from "@/shared/trim"
-import type {
-  BoxProfile,
-  BoxRun,
-  Decision,
-  Denial,
-  Finding,
-  FleetDelta,
-  FleetSnapshot,
-  HostStat,
-  Revision,
-  Route,
-  Sensor,
+import {
+  copyKey,
+  type BoxProfile,
+  type BoxRun,
+  type CopyRun,
+  type Decision,
+  type Denial,
+  type Finding,
+  type FleetDelta,
+  type FleetSnapshot,
+  type HostStat,
+  type Revision,
+  type Route,
+  type Sensor,
 } from "@/shared/types"
+import type { WayInRun } from "@/shared/way-in"
 
 const MAX_DECISIONS = 400
 const MAX_ENTRIES = 2_000
@@ -35,6 +38,12 @@ export interface FleetView {
   revisions: Revision[]
   findings: Map<string, Finding>
   sensors: Map<string, Sensor>
+  /** The latest attack copy of each box, with and without a draft rule, by `copyKey`. */
+  copies: Map<string, CopyRun>
+  copyable: string[]
+  /** The latest test of each way in, by the ID of its attack. */
+  wayIns: Map<string, WayInRun>
+  testableWayIns: string[]
 }
 
 let view: FleetView = {
@@ -51,6 +60,10 @@ let view: FleetView = {
   revisions: [],
   findings: new Map(),
   sensors: new Map(),
+  copies: new Map(),
+  copyable: [],
+  wayIns: new Map(),
+  testableWayIns: [],
 }
 /** The hub's clock minus ours, so ages stay right when the two machines disagree. */
 let skew = 0
@@ -101,6 +114,10 @@ function openStream() {
       revisions: snapshot.revisions,
       findings: merged(new Map(), snapshot.findings ?? [], (f) => f.id),
       sensors: merged(new Map(), snapshot.sensors ?? [], (s) => s.node),
+      copies: merged<CopyRun>(new Map(), snapshot.copies ?? [], copyKey),
+      copyable: snapshot.copyable ?? [],
+      wayIns: merged(new Map(), snapshot.wayIns ?? [], (w) => w.attack),
+      testableWayIns: snapshot.testableWayIns ?? [],
     })
   })
   stream.addEventListener("delta", (event) => {
@@ -125,6 +142,10 @@ function openStream() {
       revisions: [...view.revisions, ...delta.revisions],
       findings: merged(view.findings, delta.findings ?? [], (f) => f.id),
       sensors: merged(view.sensors, delta.sensors ?? [], (s) => s.node),
+      copies: merged(view.copies, delta.copies ?? [], copyKey),
+      copyable: delta.copyable ?? view.copyable,
+      wayIns: merged(view.wayIns, delta.wayIns ?? [], (w) => w.attack),
+      testableWayIns: delta.testableWayIns ?? view.testableWayIns,
     })
     decisionListeners.forEach((listener) => listener(delta.decisions))
   })
@@ -185,5 +206,9 @@ export const disallowHosts = (hosts: string[]) =>
   send("/api/disallow", { hosts })
 export const startAttack = (box: string) =>
   send<{ startedAt: number }>("/api/attack", { box })
+export const startCopy = (box: string, rule?: string) =>
+  send<CopyRun>("/api/copies", { box, rule })
+export const startWayIn = (attack: string) =>
+  send<WayInRun>("/api/way-in", { attack })
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })

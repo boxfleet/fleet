@@ -3,6 +3,7 @@ import { AnimatePresence } from "motion/react"
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
+import { AttacksView } from "@/components/attacks/attacks-view"
 import { AttackMenu } from "@/components/fleet/attack-menu"
 import { BlockPreview } from "@/components/fleet/block-preview"
 import { BlockedView } from "@/components/fleet/blocked-view"
@@ -12,7 +13,6 @@ import { FilterBar } from "@/components/fleet/filter-bar"
 import { FleetTable } from "@/components/fleet/fleet-table"
 import { LiveMap } from "@/components/fleet/live-map"
 import { ObservedView } from "@/components/fleet/observed-view"
-import { PathsView } from "@/components/fleet/paths-view"
 import { PolicyView } from "@/components/fleet/policy-view"
 import { SceneBoundary } from "@/components/fleet/scene-boundary"
 import { StoryBar, StoryCaption, StoryPanel } from "@/components/fleet/story"
@@ -28,7 +28,6 @@ import {
   type Tab,
 } from "@/lib/filter"
 import { isCurrent } from "@/lib/evidence"
-import { matrixOf } from "@/lib/box-paths"
 import { boxesOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
 import { useFleet } from "@/lib/fleet-store"
 import { flowsOf } from "@/lib/flows"
@@ -40,7 +39,7 @@ const FleetScene = lazy(() => import("@/components/scene/fleet-scene"))
 
 export default function App() {
   const view = useFleet()
-  const [{ tab, scene, filter: chosenFilter }, go] = usePlace()
+  const [{ tab, scene, filter: chosenFilter, agent }, go] = usePlace()
   const [selection, setSelection] = useState<Selection>()
   const [slots, setSlots] = useState<string[]>([])
   const [preview, setPreview] = useState<string>()
@@ -53,10 +52,6 @@ export default function App() {
   const live = useMemo(
     () => boxes.filter((box) => box.coverage !== "ended"),
     [boxes]
-  )
-  const paths = useMemo(
-    () => matrixOf(live, view.revisions, flows),
-    [live, view.revisions, flows]
   )
   const simulated = live.filter((box) => box.simulated).length
   const recentlyBlocked = [...view.denials.values()].filter(
@@ -328,14 +323,12 @@ export default function App() {
             <ObservedView view={view} boxes={boxes} onBox={openBox} />
           </TabsContent>
           <TabsContent value="paths" className="flex min-h-0 flex-1 flex-col">
-            <PathsView
-              rows={paths}
+            <AttacksView
+              view={view}
               boxes={live}
-              filter={chosenFilter}
-              onFilter={setFilter}
-              onPath={(id) => setSelection({ kind: "path", id })}
-              onBox={openBox}
-              onPreview={previewBlock}
+              agent={agent}
+              onAgent={(name) => go({ agent: name })}
+              onRule={showRule}
             />
           </TabsContent>
           <TabsContent value="fleet" className="flex min-h-0 flex-1 flex-col">
@@ -345,8 +338,10 @@ export default function App() {
             <PolicyView
               view={view}
               boxes={boxes}
+              flows={flows}
               rule={rule}
               onRule={setRule}
+              onPreview={previewBlock}
             />
           </TabsContent>
         </>
@@ -354,11 +349,14 @@ export default function App() {
       <DetailSheet
         view={view}
         boxes={boxes}
-        paths={paths}
         selection={selection}
         onSelect={setSelection}
         onRule={showRule}
         onPreview={previewBlock}
+        onAttacks={(name) => {
+          setSelection(undefined)
+          go({ tab: "paths", agent: name })
+        }}
       />
     </Tabs>
   )

@@ -229,7 +229,7 @@ describe("the attack demo", () => {
   const attack = (box: string) => post("/api/attack", { box })
 
   it("refuses a box that nobody plays", async () => {
-    const plays = hubEvents(url, ["docs-writer"])
+    const plays = hubEvents(url, { plays: ["docs-writer"] })
     await plays.next()
     expect((await attack("web-checkout")).status).toBe(409)
     await plays.return(undefined)
@@ -237,8 +237,8 @@ describe("the attack demo", () => {
 
   it("tells only the caller that plays the box", async () => {
     const [plays, other] = [
-      hubEvents(url, ["docs-writer", "ci-fixer"]),
-      hubEvents(url, ["real-box"]),
+      hubEvents(url, { plays: ["docs-writer", "ci-fixer"] }),
+      hubEvents(url, { plays: ["real-box"] }),
     ]
     await Promise.all([plays.next(), other.next()])
     expect((await attack("ci-fixer")).status).toBe(202)

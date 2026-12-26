@@ -1,6 +1,8 @@
 import { Ban, CircleCheck, CircleHelp, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { Button } from "@/components/ui/button"
+import type { Flow } from "@/lib/flows"
 import { cn } from "@/lib/utils"
 import type { Rule } from "@/shared/dogwood"
 import {
@@ -10,7 +12,14 @@ import {
   type Reach,
   type ServiceReach,
 } from "@/shared/policy-reading"
+import { TREND_MINUTES } from "@/shared/trend"
 import { ServiceLogo } from "./marks"
+
+/** The recent calls under the current policy, and the way to block an app. */
+export interface Usage {
+  flows: Flow[]
+  onPreview: (app: string) => void
+}
 
 const REACH: Record<Reach, string> = {
   allowed: "Allowed",
@@ -31,6 +40,14 @@ function isOpen(service: ServiceReach) {
   return reach === "allowed" || reach === "connect_only"
 }
 
+function usageText(flows: Flow[], app: string): string {
+  const used = flows.filter((flow) => flow.app === app && flow.permits > 0)
+  if (used.length === 0) return `No calls in ${TREND_MINUTES} min`
+  const calls = used.reduce((sum, { permits }) => sum + permits, 0)
+  const boxes = `${used.length} ${used.length === 1 ? "box" : "boxes"}`
+  return `${calls.toLocaleString()} ${calls === 1 ? "call" : "calls"} from ${boxes} in ${TREND_MINUTES} min`
+}
+
 const RuleLink = ({
   id,
   onRule,
@@ -49,9 +66,11 @@ const RuleLink = ({
 
 const Tiles = ({
   items,
+  usage,
   onRule,
 }: {
   items: ServiceReach[]
+  usage?: Usage
   onRule: (id: string) => void
 }) => (
   <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -99,6 +118,19 @@ const Tiles = ({
               </p>
             ))}
             {rule && <RuleLink id={rule} onRule={onRule} />}
+            {usage && (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1.5 text-xs tabular-nums">
+                {usageText(usage.flows, service.id)}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Preview a block of ${service.name}`}
+                  onClick={() => usage.onPreview(service.id)}
+                >
+                  Preview a block
+                </Button>
+              </div>
+            )}
           </div>
         </li>
       )
@@ -109,10 +141,13 @@ const Tiles = ({
 export function PolicySummary({
   rules,
   hits,
+  usage,
   onRule,
 }: {
   rules: Rule[]
   hits: Map<string, number>
+  /** Absent for an old revision, because the calls are not about that one. */
+  usage?: Usage
   onRule: (id: string) => void
 }) {
   const { services, others, unread, overridden } = readPolicy(rules)
@@ -150,7 +185,9 @@ export function PolicySummary({
         title="Agents can reach"
         empty="No rule permits a host, so agents reach nothing."
       >
-        {open.length > 0 && <Tiles items={open} onRule={onRule} />}
+        {open.length > 0 && (
+          <Tiles items={open} usage={usage} onRule={onRule} />
+        )}
       </Section>
       {closed.length > 0 && (
         <Section title="Agents cannot reach">

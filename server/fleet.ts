@@ -15,6 +15,8 @@ import type {
 import { SILENT_AFTER_MS } from "../src/shared/coverage.ts"
 import { add, newTrend } from "../src/shared/trend.ts"
 import { trim } from "../src/shared/trim.ts"
+import { Copies } from "./copies.ts"
+import { WayIns } from "./way-ins.ts"
 import type { AttributeValue, Attributes, OtlpRecord } from "./otlp.ts"
 
 const MAX_RUNS = 2_000
@@ -27,7 +29,10 @@ const MAX_SEEN = 20_000
 const ENDED_RUN_TTL_MS = 60_000
 const SILENT_RUN_TTL_MS = 24 * 60 * 60_000
 
-export type FleetStatus = Pick<FleetSnapshot, "runs" | "profiles">
+export type FleetStatus = Pick<
+  FleetSnapshot,
+  "runs" | "profiles" | "copies" | "wayIns"
+>
 
 const hasEnded = (run: BoxRun) =>
   run.phase === "stopped" || run.phase === "failed"
@@ -80,10 +85,20 @@ export class Fleet {
   private newDecisions: Decision[] = []
   private newRevisions: Revision[] = []
 
+  readonly copies: Copies
+  private copyable: string[] = []
+  private isCopyableChanged = false
+
+  readonly wayIns: WayIns
+  private testableWayIns: string[] = []
+  private isTestableChanged = false
+
   private readonly clock: () => number
 
   constructor(clock: () => number = Date.now) {
     this.clock = clock
+    this.copies = new Copies(clock)
+    this.wayIns = new WayIns(clock)
   }
 
   /** Returns how many records were new. Box sends each one as a log record and again as a span. */
@@ -122,6 +137,29 @@ export class Fleet {
     this.changedProfiles.add(profile.boxName)
   }
 
+  setTestableWayIns(attacks: string[]) {
+    const next = [...new Set(attacks)].sort()
+    if (isDeepStrictEqual(this.testableWayIns, next)) return
+    this.testableWayIns = next
+    this.isTestableChanged = true
+  }
+
+  setCopyable(boxes: string[]) {
+    const next = [...new Set(boxes)].sort()
+    if (isDeepStrictEqual(this.copyable, next)) return
+    this.copyable = next
+    this.isCopyableChanged = true
+  }
+
+  hasRealBox(name: string): boolean {
+    return [...this.runs.values()].some((run) => {
+      const profile = this.profiles.get(run.boxName)
+      return (
+        profile?.name === name && !profile.simulated && run.phase === "running"
+      )
+    })
+  }
+
   /** Records a refusal that the operator saw, because Box exits before it can report one. */
   refuse(name: string, subject: string, reason: string): number {
     const live = [...this.runs.values()].filter(
@@ -155,6 +193,10 @@ export class Fleet {
       ruleHits: [...this.ruleHits.values()],
       decisions: this.decisions,
       revisions: this.revisions,
+      copies: this.copies.all,
+      copyable: this.copyable,
+      wayIns: this.wayIns.all,
+      testableWayIns: this.testableWayIns,
     }
   }
 
@@ -169,12 +211,16 @@ export class Fleet {
     return {
       runs,
       profiles: [...this.profiles.values()].filter((p) => names.has(p.boxName)),
+      copies: this.copies.all,
+      wayIns: this.wayIns.all,
     }
   }
 
-  restore({ runs, profiles }: FleetStatus) {
+  restore({ runs, profiles, copies = [], wayIns = [] }: FleetStatus) {
     for (const run of runs) this.runs.set(run.runId, run)
     for (const profile of profiles) this.profiles.set(profile.boxName, profile)
+    this.copies.restore(copies)
+    this.wayIns.restore(wayIns)
   }
 
   /** Everything that changed since the last call, or `undefined` when nothing did. */
@@ -199,6 +245,10 @@ export class Fleet {
       ),
       decisions: this.newDecisions,
       revisions: this.newRevisions,
+      copies: this.copies.takeChanges(),
+      ...(this.isCopyableChanged && { copyable: this.copyable }),
+      wayIns: this.wayIns.takeChanges(),
+      ...(this.isTestableChanged && { testableWayIns: this.testableWayIns }),
     }
     this.changedRuns = new Set()
     this.removedRuns = new Set()
@@ -209,9 +259,13 @@ export class Fleet {
     this.changedProfiles = new Set()
     this.newDecisions = []
     this.newRevisions = []
-    return Object.values(delta).some(
-      (change) => Array.isArray(change) && change.length > 0
-    )
+    this.isCopyableChanged = false
+    this.isTestableChanged = false
+    return delta.copyable ||
+      delta.testableWayIns ||
+      Object.values(delta).some(
+        (change) => Array.isArray(change) && change.length > 0
+      )
       ? delta
       : undefined
   }

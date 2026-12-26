@@ -16,7 +16,7 @@ const sources = (joined: string) => joined.split(",").map((part) => part.trim())
  */
 export function evidenceOf(
   run: BoxRun,
-  revision: Revision
+  revision: Pick<Revision, "fileName" | "digest">
 ): Evidence | undefined {
   if (!run.policy) return undefined
   if (run.policy.digest) {

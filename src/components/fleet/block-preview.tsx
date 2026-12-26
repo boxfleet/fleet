@@ -3,9 +3,9 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { compareAttacks } from "@/lib/attack-outcomes"
 import { effectOfBlock, type Flow } from "@/lib/flows"
 import { blockHosts } from "@/lib/fleet-store"
-import { comparePaths } from "@/shared/attack-paths"
 import { parsePolicy } from "@/shared/dogwood"
 import { renderPolicy } from "@/shared/policy"
 import { TREND_MINUTES } from "@/shared/trend"
@@ -14,13 +14,16 @@ import { serviceById, ServiceLogo } from "./marks"
 
 const boxCount = (count: number) => `${count} ${count === 1 ? "box" : "boxes"}`
 
-function pathsClosedBy(desired: Revision, domains: string[]): string[] {
+function attacksStoppedBy(desired: Revision, domains: string[]): string[] {
   const { text, base, blockedHosts, allowedHosts } = desired
   try {
     const next = renderPolicy(base, [...blockedHosts, ...domains], allowedHosts)
-    return comparePaths(parsePolicy(text), parsePolicy(next))
-      .filter(({ after }) => after === "stopped")
-      .map(({ path }) => path.title)
+    return compareAttacks(parsePolicy(text), parsePolicy(next))
+      .filter(
+        ({ before, after }) =>
+          before.state !== "stopped" && after.state === "stopped"
+      )
+      .map(({ attack }) => attack.name)
   } catch {
     return []
   }
@@ -41,7 +44,7 @@ export function BlockPreview({
   const [busy, setBusy] = useState(false)
   const service = serviceById(app)
   const closes = useMemo(
-    () => (desired ? pathsClosedBy(desired, serviceById(app).domains) : []),
+    () => (desired ? attacksStoppedBy(desired, serviceById(app).domains) : []),
     [desired, app]
   )
   const { calls, stopped, continues } = effectOfBlock(flows, app)
@@ -82,7 +85,7 @@ export function BlockPreview({
           </span>
         )}
         {closes.length > 0 && (
-          <> Predicted attack paths that it closes: {closes.join(", ")}.</>
+          <> Predicted attacks that it stops: {closes.join(", ")}.</>
         )}
         {continues.length > 0 && (
           <span className="text-muted-foreground">

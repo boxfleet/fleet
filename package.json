@@ -18,6 +18,8 @@
     "preview": "vite preview",
     "box": "tsx scripts/fleet-runner.ts",
     "boxes": "tsx scripts/kind-boxes.ts",
+    "copies": "tsx scripts/attack-copies.ts",
+    "way-in": "tsx scripts/way-in.ts",
     "boxes:down": "kind delete cluster --name strands-fleet --kubeconfig .box/strands-fleet.kubeconfig"
   },
   "dependencies": {

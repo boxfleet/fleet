@@ -252,10 +252,7 @@ function follow(revision: Revision) {
 
 for (;;) {
   try {
-    const events = hubEvents(
-      HUB,
-      ROSTER.map(({ name }) => name)
-    )
+    const events = hubEvents(HUB, { plays: ROSTER.map(({ name }) => name) })
     await register()
     console.log(`sim: ${boxes.length} simulated boxes report to ${HUB}`)
     let reported = false

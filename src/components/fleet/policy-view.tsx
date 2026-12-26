@@ -2,16 +2,18 @@ import { ArrowRight, CircleCheck, CircleX } from "lucide-react"
 import { useDeferredValue, useMemo, useState } from "react"
 import { toast } from "sonner"
 
+import { OutcomeChip } from "@/components/attacks/outcome-chip"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { compareAttacks } from "@/lib/attack-outcomes"
 import { ageOf, type FleetBox } from "@/lib/fleet-model"
+import type { Flow } from "@/lib/flows"
 import { publishPolicy, type FleetView } from "@/lib/fleet-store"
 import { cn } from "@/lib/utils"
-import { comparePaths } from "@/shared/attack-paths"
 import { parsePolicy, type Rule } from "@/shared/dogwood"
 import { compare } from "@/shared/policy-reading"
 import { renderPolicy } from "@/shared/policy"
-import { CoverageMark, PathMark, PredictedBadge } from "./marks"
+import { CoverageMark } from "./marks"
 import { PolicyCode, PolicyEditor } from "./policy-code"
 import { PolicySummary, reachLabel } from "./policy-summary"
 
@@ -28,14 +30,18 @@ function read(text: string): Read {
 export function PolicyView({
   view,
   boxes,
+  flows,
   rule,
   onRule,
+  onPreview,
 }: {
   view: FleetView
   boxes: FleetBox[]
+  flows: Flow[]
   /** The rule to show in the source. */
   rule: string | undefined
   onRule: (rule: string | undefined) => void
+  onPreview: (app: string) => void
 }) {
   const [selectedRev, setSelectedRev] = useState<number>()
   const [draft, setDraft] = useState<string>()
@@ -166,6 +172,9 @@ export function PolicyView({
             <PolicySummary
               rules={policy.rules}
               hits={view.ruleHits}
+              usage={
+                shown.rev === current.rev ? { flows, onPreview } : undefined
+              }
               onRule={onRule}
             />
           )
@@ -217,7 +226,8 @@ function DraftCheck({
   }
   const before = read(current.text)
   const changes = "rules" in before ? compare(before.rules, after.rules) : []
-  const paths = "rules" in before ? comparePaths(before.rules, after.rules) : []
+  const attacks =
+    "rules" in before ? compareAttacks(before.rules, after.rules) : []
   return (
     <div role="status" className="space-y-2 text-sm">
       <p className="flex items-start gap-2">
@@ -249,21 +259,32 @@ function DraftCheck({
           ))}
         </ul>
       )}
-      {paths.length > 0 && (
+      {attacks.length > 0 && (
         <>
-          <p className="flex items-center gap-2">
-            It changes these attack paths: <PredictedBadge />
-          </p>
-          <ul className="flex max-h-24 flex-wrap gap-2 overflow-auto">
-            {paths.map(({ path, before, after }) => (
+          <p>It changes these attacks, as this page predicts:</p>
+          <ul className="flex max-h-32 flex-wrap gap-2 overflow-auto">
+            {attacks.map(({ attack, before, after }) => (
               <li
-                key={path.id}
+                key={attack.id}
                 className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
               >
-                <span className="font-medium">{path.title}</span>
-                <PathMark verdict={before} className="text-muted-foreground" />
-                <ArrowRight aria-hidden className="size-3" />
-                <PathMark verdict={after} />
+                <span className="font-medium">{attack.name}</span>
+                {before.state === after.state ? (
+                  <span className="text-muted-foreground">
+                    open ways out: {before.openExits}
+                    <ArrowRight
+                      aria-label="to"
+                      className="mx-1 inline size-3"
+                    />
+                    {after.openExits}
+                  </span>
+                ) : (
+                  <>
+                    <OutcomeChip state={before.state} isTested={false} />
+                    <ArrowRight aria-hidden className="size-3" />
+                    <OutcomeChip state={after.state} isTested={false} />
+                  </>
+                )}
               </li>
             ))}
           </ul>

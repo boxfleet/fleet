@@ -2,6 +2,7 @@ import { Ban, CircleCheck, Undo2 } from "lucide-react"
 import { useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 
+import { BoxAttackList } from "@/components/attacks/box-attack-list"
 import { Button } from "@/components/ui/button"
 import {
   Sheet,
@@ -27,7 +28,6 @@ import {
   type FleetView,
 } from "@/lib/fleet-store"
 import { effectOf, findingsOfRun } from "@/lib/evidence"
-import type { PathRow } from "@/lib/box-paths"
 import { evidenceOf } from "@/shared/coverage"
 import { parsePolicy, type Rule } from "@/shared/dogwood"
 import { bytesText, proofOf, targetOf } from "@/shared/observed"
@@ -45,22 +45,20 @@ import {
   ServiceLogo,
   VerdictMark,
 } from "./marks"
-import { BoxPathList, PathDetail } from "./path-detail"
 
 export type Selection =
   | { kind: "box"; runId: string }
   | { kind: "destination"; id: string }
   | { kind: "decision"; decision: Decision }
-  | { kind: "path"; id: string }
 
 interface Props {
   view: FleetView
   boxes: FleetBox[]
-  paths: PathRow[]
   selection: Selection | undefined
   onSelect: (selection: Selection | undefined) => void
   onPreview: (app: string) => void
   onRule: (rule: string) => void
+  onAttacks: (box: string) => void
 }
 
 /** `undefined` when this page cannot parse the current policy. */
@@ -138,10 +136,12 @@ function BoxDetail({
   view,
   box,
   onSelect,
+  onAttacks,
 }: {
   view: FleetView
   box: FleetBox
   onSelect: Props["onSelect"]
+  onAttacks: Props["onAttacks"]
 }) {
   const { run } = box
   const desired = desiredOf(view)
@@ -242,10 +242,10 @@ function BoxDetail({
             </ul>
           </section>
         )}
-        <BoxPathList
-          run={run}
-          revisions={view.revisions}
-          onPath={(id) => onSelect({ kind: "path", id })}
+        <BoxAttackList
+          view={view}
+          box={box}
+          onOpen={() => onAttacks(box.name)}
         />
         <section>
           <h3 className="mb-2 text-sm font-medium">Recent decisions</h3>
@@ -530,20 +530,15 @@ function DecisionDetail({
 export function DetailSheet({
   view,
   boxes,
-  paths,
   selection,
   onSelect,
   onPreview,
   onRule,
+  onAttacks,
 }: Props) {
   const box =
     selection?.kind === "box"
       ? boxes.find(({ run }) => run.runId === selection.runId)
-      : undefined
-  const currentRules = useRules(view)
-  const path =
-    selection?.kind === "path"
-      ? paths.find((row) => row.path.id === selection.id)
       : undefined
   return (
     <Sheet
@@ -552,7 +547,12 @@ export function DetailSheet({
     >
       <SheetContent className="w-full data-[side=right]:sm:max-w-lg">
         {selection?.kind === "box" && box && (
-          <BoxDetail view={view} box={box} onSelect={onSelect} />
+          <BoxDetail
+            view={view}
+            box={box}
+            onSelect={onSelect}
+            onAttacks={onAttacks}
+          />
         )}
         {selection?.kind === "box" && !box && (
           <SheetHeader>
@@ -570,23 +570,6 @@ export function DetailSheet({
             onSelect={onSelect}
             onPreview={onPreview}
           />
-        )}
-        {selection?.kind === "path" && path && (
-          <PathDetail
-            row={path}
-            currentRules={currentRules}
-            onBox={(runId) => onSelect({ kind: "box", runId })}
-            onRule={onRule}
-            onPreview={onPreview}
-          />
-        )}
-        {selection?.kind === "path" && !path && (
-          <SheetHeader>
-            <SheetTitle>No box has this path now</SheetTitle>
-            <SheetDescription>
-              The policy that each box loaded no longer names this site.
-            </SheetDescription>
-          </SheetHeader>
         )}
         {selection?.kind === "decision" && (
           <DecisionDetail

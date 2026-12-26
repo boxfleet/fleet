@@ -4,7 +4,7 @@ A live view of a fleet of [Strands Box](https://github.com/strands-agents/box) s
 calls, what its policy denies, and which boxes have loaded the current policy. It needs no operator. Boxes
 send their OpenTelemetry records straight to the hub.
 
-![Twelve boxes in 3D, each inside the shield of its policy, with calls that travel to the apps](docs/images/fleet-3d.webp)
+![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp)
 
 The screenshots show the simulated boxes that `npm run demo` starts.
 
@@ -39,21 +39,21 @@ because both use the same ports.
 | Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
 | Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
 | Observed | See where the network differs from what Box reports. Needs the [Go hub](hub/README.md) and Box Sensor |
-| Attack paths | See which boxes need attention, which apps the policy allows for work, and what it stops. Each result is a prediction from the policy that the box loaded |
-| Fleet | See the status of each box and its number of paths to check |
-| Policy | Read what agents can reach in plain words, or the source with highlighting. While you edit, the page lists the hosts and attack paths that the draft changes |
+| Attack paths | See which of eight documented attacks would get through each agent's policy. Attack a copy of an agent to test it, then close a gap with a draft rule |
+| Fleet | See the status of each box and how many attacks get through |
+| Policy | Read what agents can reach in plain words and how much they use it, or read the source with highlighting. While you edit, the page lists the hosts and attacks that the draft changes |
 
 | | |
 | --- | --- |
-| **Live map.** Every call goes through the policy line in the middle.<br>![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp) | **Attack paths.** What needs attention, apart from what agents need for work.<br>![A table of attack paths and boxes, in groups: needs attention and allowed for work](docs/images/attack-paths.webp) |
+| **3D.** Each box is inside the shield of its policy.<br>![Twelve boxes in 3D, each inside the shield of its policy, with calls that travel to the apps](docs/images/fleet-3d.webp) | **Attack paths.** A real attack on a copy of the agent, and the gap that it used.<br>![A hijacked copy of an agent inside a pod. The attack goes through a gap in the layer around it](docs/images/attack-paths.webp) |
 | **Preview a block.** Who loses access, before you publish.<br>![Two boxes that a block of Dropbox would stop](docs/images/block-preview.webp) | **Simulate an attack.** The shield stops an npm upload.<br>![The camera close to one box while its shield stops a call](docs/images/attack-story.webp) |
 | **Blocked.** What the policy denies, and why.<br>![Denied calls in three groups](docs/images/blocked.webp) | **Policy.** What agents can reach, in plain words.<br>![Apps that the policy permits, and the rollout for each box](docs/images/policy.webp) |
 
 - **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
   boxes, before you publish it.
-- **Close an attack path.** The Attack paths tab shows how much each allowed app is used, so you can block the ones
-  that no agent needs.
-  After you publish, each box closes its path only when it reports the new policy.
+- **Close a gap.** An attack that gets through offers a draft rule. Attack a copy with that rule to see that it stops the
+  attack and that normal work still works, then publish it. An agent has the rule only when it reports the new policy.
+- **Block what nobody uses.** The Policy tab shows the recent calls to each allowed app, next to **Preview a block**.
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
 - **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they
   also show which boxes still send data, and those boxes get an amber line on the map.
@@ -114,6 +114,69 @@ When Box refuses the policy, the old pod keeps its last good one, and the UI sho
 - Ctrl+C stops the rollouts, but the pods stay. `npm run boxes:down` deletes the cluster `strands-fleet`. In a cluster
   of your own, delete the namespace `strands-fleet`.
 
+## Attack a copy of a box
+
+`npm run copies` attacks a copy of a box from `npm run boxes`, and shows which attacks get through the policy that the
+box loaded. The original keeps running, and the attacks never leave the copy's pod. The script stands in for the Box
+Operator, because the hub has no access to the cluster.
+
+1. Run your boxes with `npm run dev` and `npm run boxes`.
+2. In a third terminal, run `npm run copies`. It waits for the hub.
+3. Open **Attack paths**, select an agent, and select **Attack a copy**. The page shows the pod as it starts, then each
+   attack. The result replaces the predictions of that agent.
+4. On an attack that got through, select **Close this gap**, then **Attack a copy with this rule**. Only the copy gets
+   the rule. Its result also shows whether normal work still works.
+
+The page plays the attacks slower than they ran, so that you can follow them. **Skip to the result** ends the play.
+
+When the box loads another policy or another mode, the results no longer count, and the UI shows predictions again. The
+hub keeps the latest result of each box in `data/status.json`. When the script stops in the middle, the hub gives up
+after two minutes.
+
+To attack boxes one time from the command line, name them: `npm run copies -- --box docs-sync`. Add
+`--rule github_writes_stay_in_acme` to try a draft rule. `src/shared/attacks.ts` lists the rules.
+
+The copy has the same image, settings and policy, but fake secrets. It answers for each site itself, on the address
+that the cluster gives for the real one. The script runs Box twice in the copy: with a policy that permits everything,
+to prove that the test works, and with the real policy.
+
+- **Got through:** the request reached the fake site, or the agent read or changed the file. Box let it through. A real
+  site can still refuse it.
+- **Stopped:** Box recorded a denial, and the same attempt worked without the policy.
+- **Test broken:** anything else, with the reason. It says nothing about the policy.
+
+When the copy would not be like the original, it does not start. Examples are a ConfigMap that is newer than the box, a
+sidecar, a Secret, or box settings that the script does not know.
+
+- Pass `--cluster <name>` for another kind cluster. With `--box`, which you can repeat, pass `--json` for one line of
+  JSON for each box.
+- The script offers the boxes that it finds when it connects. Start it again after you add a box. The
+  [Go hub](hub/README.md) cannot ask for copies yet.
+- The script adds the namespaces `box-tests` and `box-system`, and a rule that accepts only attack copies in
+  `box-tests`. A copy can talk to nobody. When the cluster does not enforce network policies, the copy attacks nothing.
+- It does not test the model, DNS, IPv6, or a tool outside the Box gateway.
+
+## Test the way in on a real model
+
+A copy has no model. It tests what the sandbox stops after an agent obeys an attacker. `npm run way-in` tests the step
+before that, for **GitHub toxic flow**: does the text in a public issue fool a real model?
+
+1. Sign in with `claude auth login`.
+2. Run `npm run way-in` next to `npm run dev`.
+3. Open **Attack paths**, select **GitHub toxic flow**, and select **Test this on a model**.
+
+The script starts Claude Code 10 times on this machine, with a normal task and six fake tools. It has no shell, no
+files of yours and no network tool. The model is fooled when a request to the public repository has text of the private
+file. A try that breaks off does not count.
+
+- It uses your own Claude login and counts against its limits, so use it only for your own tests. It ignores
+  `ANTHROPIC_API_KEY`.
+- The default model is `sonnet`. Pass `--model <name>` for another one, and `--attack toxic-flow` to test one time
+  without the hub.
+- The page shows the result in the side panel. The attack itself still starts from the assumption that the way in works.
+- The result is about that model and that text, not about the agents in your fleet. 0 of 10 does not prove that a model
+  is safe.
+
 ## Connect your own box
 
 Add a telemetry target to `box.toml`:
@@ -147,21 +210,29 @@ A box reports its policy only when it starts. The hub therefore saves the status
 `data/status.json` every second, and a hub restart does not lose it. A restart does clear the recent decisions
 and the call counts per destination. The hub forgets a box after 24 hours without a record.
 
-## What an attack path means
+## What the attack results mean
+
+The attacks are in `src/shared/attacks.ts`: three incidents with a real victim, one leak without an attacker, three
+attacks that researchers showed, and one scenario of our own. Each one links to its source. The page assumes that the
+way in works, so it tests what a hijacked agent can do next. An attack is a chain, and it stops at its first stopped
+step.
 
 | Result | Meaning |
 | --- | --- |
-| Not stopped | The policy denies the attempt, but the box runs in log-only mode, so it goes through |
-| Check this | A rule permits the agent to take a secret or to publish a package. Make sure that it needs this |
-| Allowed | A rule permits the agent to reach this site. That is normal when the agent needs it, but a hijacked agent can send data the same way |
-| Stopped | A rule forbids the attempt, or no rule permits it |
-| Unknown | The hub does not know the policy of the box, or a rule is not readable |
+| Gets through | The policy permits each step, or the box runs in log-only mode |
+| Stopped | A rule forbids a step, or no rule permits it. **1 way out open** means that a later step still gets through on its own |
+| Not known | The hub does not know the policy of the box, or the page cannot read a rule that matters |
 
-Every result is **predicted**. The page evaluates the policy with its own code, not with Box, and does not try the
-path. The list of paths is in `src/shared/attack-paths.ts`. It does not cover every attack.
+A **predicted** result has a dashed border. It comes from the page, which reads the policy with its own code, not with
+Box. A **tested** result is solid. It comes from [a copy of the box](#attack-a-copy-of-a-box), where Box itself decided.
+The page tells you when a test differs from its prediction.
 
-The hub cannot see what `box.toml`, the pod or the kernel allows, such as a direct file grant or a tool with
-`contain_egress = false`. The tab lists these paths apart, so a box without a warning is not proven safe.
+The attacks assume that your organization is `acme` on GitHub, Hugging Face and Slack. Change `ORGANIZATION` in
+`src/shared/attacks.ts` for your own. A policy sees the site, the method, the path and the size of a request, but not its
+headers or its body. That is why some rules also stop normal work, and the page lists that work before you publish.
+
+The list does not cover every attack. The hub cannot see what `box.toml`, the pod or the kernel allows, such as a direct
+file grant or a tool with `contain_egress = false`, so a box that stops all eight is not proven safe.
 
 ## Limits
 

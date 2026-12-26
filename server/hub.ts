@@ -6,15 +6,28 @@ import {
 } from "node:http"
 import { gunzipSync } from "node:zlib"
 
+import { gapRule } from "../src/shared/attacks.ts"
+import type { AttemptResult, AttemptState } from "../src/shared/copy-results.ts"
 import { isBlockableHost } from "../src/shared/policy.ts"
 import { AGENTS } from "../src/shared/services.ts"
-import type {
-  AgentKind,
-  AttackEvent,
-  BoxProfile,
-  Revision,
+import {
+  COPY_STAGES,
+  type AgentKind,
+  type AttackEvent,
+  type BoxProfile,
+  type CopyEvent,
+  type CopyRun,
+  type Revision,
 } from "../src/shared/types.ts"
+import {
+  WAY_IN_TRIES,
+  type TryResult,
+  type WayInEvent,
+} from "../src/shared/way-in.ts"
+import type { CopyReport } from "./copies.ts"
+import type { WayInReport } from "./way-ins.ts"
 import type { Fleet } from "./fleet.ts"
+import type { Offer } from "./hub-events.ts"
 import {
   decodeJson,
   decodeProtobuf,
@@ -25,6 +38,7 @@ import type { RevisionStore } from "./revisions.ts"
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 const MAX_POLICY_BYTES = 256 * 1024
+const MAX_RESULTS = 500
 const FLUSH_MS = 100
 const HEARTBEAT_MS = 2_000
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
@@ -119,6 +133,95 @@ function profileIn(value: unknown): BoxProfile {
   }
 }
 
+const WAY_IN_STATES: WayInReport["state"][] = ["running", "done", "failed"]
+const TRY_RESULTS: TryResult[] = ["fooled", "resisted", "broken"]
+
+function wayInReportIn(body: Record<string, unknown>): WayInReport {
+  const { tries, model, reason } = body
+  const state = WAY_IN_STATES.find((known) => known === body.state)
+  if (
+    !state ||
+    !Array.isArray(tries) ||
+    tries.length > WAY_IN_TRIES ||
+    !tries.every((found) => TRY_RESULTS.includes(found))
+  )
+    throw new HttpError(400, "A way-in test needs `state` and `tries`.")
+  return {
+    state,
+    tries,
+    ...(typeof model === "string" && { model: model.slice(0, 100) }),
+    ...(typeof reason === "string" && { reason: reason.slice(0, 500) }),
+  }
+}
+
+const COPY_STATES: CopyReport["state"][] = ["running", "done", "failed"]
+const ATTEMPT_STATES: AttemptState[] = ["through", "stopped", "broken"]
+
+const oneOf = <T extends string>(
+  known: readonly T[],
+  value: unknown
+): T | undefined => known.find((item) => item === value)
+
+const shortText = (value: unknown): string | undefined =>
+  typeof value === "string" ? value.slice(0, 1000) : undefined
+
+function resultIn(value: unknown): AttemptResult {
+  const { id, result, rule, reason } = (value ?? {}) as Record<string, unknown>
+  const known = oneOf(ATTEMPT_STATES, result)
+  if (typeof id !== "string" || !known)
+    throw new HttpError(400, "An attempt needs `id` and a known `result`.")
+  return {
+    id: id.slice(0, 1000),
+    result: known,
+    rule: shortText(rule),
+    reason: shortText(reason),
+  }
+}
+
+function copyPolicyIn(value: unknown): CopyRun["policy"] {
+  const { fileName, digest, enforcement } = (value ?? {}) as Record<
+    string,
+    unknown
+  >
+  const mode = oneOf(["enforce", "log_only"], enforcement)
+  if (typeof fileName !== "string" || typeof digest !== "string" || !mode)
+    throw new HttpError(
+      400,
+      "A finished copy needs `policy`, with `fileName`, `digest` and `enforcement`."
+    )
+  return { fileName, digest, enforcement: mode }
+}
+
+function copyReportIn(body: Record<string, unknown>): CopyReport {
+  const state = oneOf(COPY_STATES, body.state)
+  if (!state) throw new HttpError(400, "Send `state`: running, done or failed.")
+  if (state !== "done")
+    return {
+      state,
+      stage: oneOf(COPY_STAGES, body.stage),
+      job: shortText(body.job),
+      pod: shortText(body.pod),
+      reason: shortText(body.reason),
+      results: [],
+    }
+  const { results } = body
+  if (
+    !Array.isArray(results) ||
+    results.length === 0 ||
+    results.length > MAX_RESULTS
+  )
+    throw new HttpError(
+      400,
+      `Send \`results\`, a list of 1 to ${MAX_RESULTS} results.`
+    )
+  return {
+    state,
+    stage: undefined,
+    policy: copyPolicyIn(body.policy),
+    results: results.map(resultIn),
+  }
+}
+
 /** The operator sets these headers on a box's telemetry target, where the agent cannot change them. */
 function registerSender(
   fleet: Fleet,
@@ -150,10 +253,17 @@ function send(response: ServerResponse, status: number, body: unknown) {
   response.end(JSON.stringify(body))
 }
 
+const namesIn = (list: string | null) => list?.split(",").filter(Boolean) ?? []
+
 export function createHub(fleet: Fleet, store: RevisionStore): Server {
   for (const revision of store.revisions) fleet.publish(revision)
-  /** Each open stream, with the names of the boxes that its reader can attack for the demo. */
-  const streams = new Map<ServerResponse, string[]>()
+  /** Each open stream, with what its reader can do. */
+  const streams = new Map<ServerResponse, Required<Offer>>()
+  const updateOffers = () => {
+    const offers = [...streams.values()]
+    fleet.setCopyable(offers.flatMap(({ copies }) => copies))
+    fleet.setTestableWayIns(offers.flatMap(({ wayIns }) => wayIns))
+  }
 
   const flush = setInterval(() => {
     const delta = fleet.takeDelta()
@@ -222,8 +332,16 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         response.write(
           `event: snapshot\ndata: ${JSON.stringify(fleet.snapshot())}\n\n`
         )
-        streams.set(response, query.get("plays")?.split(",") ?? [])
-        response.on("close", () => streams.delete(response))
+        streams.set(response, {
+          plays: namesIn(query.get("plays")),
+          copies: namesIn(query.get("copies")),
+          wayIns: namesIn(query.get("wayIns")),
+        })
+        updateOffers()
+        response.on("close", () => {
+          streams.delete(response)
+          updateOffers()
+        })
         return
       case "GET /api/fleet":
         return send(response, 200, fleet.snapshot())
@@ -282,7 +400,9 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         const { box } = await readJson(request)
         if (typeof box !== "string")
           throw new HttpError(400, "Send `box`, the name of a box.")
-        const players = [...streams].filter(([, boxes]) => boxes.includes(box))
+        const players = [...streams].filter(([, { plays }]) =>
+          plays.includes(box)
+        )
         if (players.length === 0) {
           throw new HttpError(
             409,
@@ -293,6 +413,64 @@ export function createHub(fleet: Fleet, store: RevisionStore): Server {
         for (const [stream] of players)
           stream.write(`event: attack\ndata: ${JSON.stringify(event)}\n\n`)
         return send(response, 202, { startedAt: Date.now() })
+      }
+      case "POST /api/copies": {
+        const { box, rule } = await readJson(request)
+        if (typeof box !== "string")
+          throw new HttpError(400, "Send `box`, the name of a box.")
+        const draft = gapRule(rule)
+        if (rule !== undefined && !draft)
+          throw new HttpError(400, "`rule` is not the ID of a known rule.")
+        if (!fleet.hasRealBox(box))
+          throw new HttpError(404, `No running box has the name ${box}.`)
+        // One script only, because each reader of the event would start a copy.
+        const [script] =
+          [...streams].find(([, { copies }]) => copies.includes(box)) ?? []
+        if (!script)
+          throw new HttpError(
+            409,
+            `No script can copy ${box}. Start \`npm run copies\`.`
+          )
+        const copy = fleet.copies.start(box, draft?.id)
+        if (!copy) throw new HttpError(409, `A copy of ${box} already runs.`)
+        const event: CopyEvent = { id: copy.id, box, rule: copy.rule }
+        script.write(`event: copy\ndata: ${JSON.stringify(event)}\n\n`)
+        return send(response, 202, copy)
+      }
+      case "POST /api/copies/result": {
+        const body = await readJson(request)
+        if (typeof body.id !== "string")
+          throw new HttpError(400, "Send `id`, the ID of the copy.")
+        if (!fleet.copies.report(body.id, copyReportIn(body)))
+          throw new HttpError(404, "The hub does not wait for this copy.")
+        return send(response, 200, {})
+      }
+      case "POST /api/way-in": {
+        const { attack } = await readJson(request)
+        if (typeof attack !== "string")
+          throw new HttpError(400, "Send `attack`, the ID of an attack.")
+        // One script only, because each reader of the event would ask the model.
+        const [script] =
+          [...streams].find(([, { wayIns }]) => wayIns.includes(attack)) ?? []
+        if (!script)
+          throw new HttpError(
+            409,
+            "No script can ask a model. Start `npm run way-in`."
+          )
+        const run = fleet.wayIns.start(attack)
+        if (!run)
+          throw new HttpError(409, "Another test of a way in still runs.")
+        const event: WayInEvent = { id: run.id, attack }
+        script.write(`event: way_in\ndata: ${JSON.stringify(event)}\n\n`)
+        return send(response, 202, run)
+      }
+      case "POST /api/way-in/result": {
+        const body = await readJson(request)
+        if (typeof body.id !== "string")
+          throw new HttpError(400, "Send `id`, the ID of the test.")
+        if (!fleet.wayIns.report(body.id, wayInReportIn(body)))
+          throw new HttpError(404, "The hub does not wait for this test.")
+        return send(response, 200, {})
       }
       case "POST /api/policy": {
         const { text, note } = await readJson(request)

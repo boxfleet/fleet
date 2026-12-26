@@ -15,7 +15,7 @@ const TONES: Record<TokenKind, string> = {
   symbol: "text-muted-foreground",
 }
 
-function Highlighted({ text }: { text: string }) {
+export function Highlighted({ text }: { text: string }) {
   return useMemo(() => {
     const tokens = tokenize(text)
     return (

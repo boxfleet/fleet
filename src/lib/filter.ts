@@ -59,6 +59,8 @@ export interface Place {
   tab: Tab
   scene: boolean
   filter: Filter
+  /** The agent that the Attack paths tab shows. */
+  agent?: string
 }
 
 export function placeOf(search: string): Place {
@@ -67,6 +69,7 @@ export function placeOf(search: string): Place {
   return {
     tab: tab ?? "live",
     scene: params.has("3d"),
+    agent: params.get("agent") ?? undefined,
     filter: {
       boxes: params.getAll("box"),
       apps: params.getAll("app"),
@@ -76,10 +79,11 @@ export function placeOf(search: string): Place {
   }
 }
 
-export function searchOf({ tab, scene, filter }: Place): string {
+export function searchOf({ tab, scene, filter, agent }: Place): string {
   const params = new URLSearchParams()
   if (tab !== "live") params.set("tab", tab)
   if (scene) params.set("3d", "1")
+  if (agent !== undefined) params.set("agent", agent)
   for (const box of filter.boxes) params.append("box", box)
   for (const app of filter.apps) params.append("app", app)
   if (filter.team !== undefined) params.set("team", filter.team)

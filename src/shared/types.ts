@@ -1,3 +1,5 @@
+import type { WayInRun } from "./way-in.ts"
+import type { AttemptResult } from "./copy-results.ts"
 import type { Trend } from "./trend.ts"
 
 export type Verdict = "permit" | "deny"
@@ -151,7 +153,54 @@ export interface AttackEvent {
   box: string
 }
 
-export interface FleetSnapshot {
+/** Each stage starts when the cluster reports it, and they come in this order. */
+export const COPY_STAGES = [
+  "looking_up",
+  "job_created",
+  "setting_up",
+  "sites_running",
+  "attacking",
+] as const
+export type CopyStage = (typeof COPY_STAGES)[number]
+
+/** One attack on a copy of a box. */
+export interface CopyRun {
+  id: string
+  /** The name of the box in its profile. */
+  box: string
+  /** The ID of a draft rule that only the copy has, so the results say nothing about the box itself. */
+  rule?: string
+  state: "queued" | "running" | "done" | "failed"
+  stage?: CopyStage
+  job?: string
+  pod?: string
+  /** Why it failed. */
+  reason?: string
+  /** What the copy loaded. The results say nothing about a box that loaded something else. */
+  policy?: Pick<Revision, "fileName" | "digest"> & { enforcement: Enforcement }
+  requestedAt: number
+  endedAt?: number
+  results: AttemptResult[]
+}
+
+/** The Go hub starts no tests, so it leaves these out. */
+interface Tests {
+  copies?: CopyRun[]
+  /** The boxes that a connected script can copy. A delta has it only when it changed. */
+  copyable?: string[]
+  /** The latest test of the way in of each attack. */
+  wayIns?: WayInRun[]
+  /** The attacks whose way in a connected script can test. A delta has it only when it changed. */
+  testableWayIns?: string[]
+}
+
+export type CopyEvent = Pick<CopyRun, "id" | "box" | "rule">
+
+/** The latest copy of a box and its latest copy with a draft rule stay apart. A box name has no space. */
+export const copyKey = ({ box, rule }: Pick<CopyRun, "box" | "rule">) =>
+  rule ? `draft ${box}` : box
+
+export interface FleetSnapshot extends Tests {
   now: number
   runs: BoxRun[]
   profiles: BoxProfile[]
@@ -166,7 +215,7 @@ export interface FleetSnapshot {
   sensors?: Sensor[]
 }
 
-export interface FleetDelta {
+export interface FleetDelta extends Tests {
   now: number
   runs: BoxRun[]
   removedRuns: string[]

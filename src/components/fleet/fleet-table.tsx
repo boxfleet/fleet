@@ -7,9 +7,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { ageOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
-import { needsAttention, pathsOf } from "@/lib/box-paths"
+import { countThrough, readBox } from "@/lib/attack-outcomes"
 import type { FleetView } from "@/lib/fleet-store"
-import { verdictOf } from "@/shared/attack-paths"
 import { evidenceOf } from "@/shared/coverage"
 import { AGENTS } from "@/shared/services"
 import { AgentLogo, CoverageMark } from "./marks"
@@ -38,7 +37,7 @@ export function FleetTable({
             <TableHead>Loaded policy</TableHead>
             <TableHead>Proof</TableHead>
             <TableHead className="text-right">
-              Paths to check, predicted
+              Attacks that get through
             </TableHead>
             <TableHead className="text-right">Permitted</TableHead>
             <TableHead className="text-right">Denied</TableHead>
@@ -48,7 +47,7 @@ export function FleetTable({
         <TableBody>
           {boxes.map((box) => {
             const evidence = desired && evidenceOf(box.run, desired)
-            const paths = pathsOf(box.run, view.revisions)
+            const reading = readBox(box, view)
             return (
               <TableRow key={box.run.runId}>
                 <TableCell>
@@ -75,10 +74,9 @@ export function FleetTable({
                 </TableCell>
                 <TableCell>{evidence ? PROOF[evidence] : "None"}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {"reason" in paths
-                    ? "Unknown"
-                    : paths.predictions.map(verdictOf).filter(needsAttention)
-                        .length}
+                  {"reason" in reading
+                    ? "Not known"
+                    : `${countThrough(reading.attacks)} of ${reading.attacks.length}, ${reading.copy ? "tested" : "predicted"}`}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {box.run.permits}
