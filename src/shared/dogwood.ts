@@ -379,6 +379,10 @@ class Parser {
     if (operator !== "==" && operator !== "!=" && operator !== "like")
       throw new Unreadable()
     this.at++
+    if (this.next?.kind === "number" && operator !== "like") {
+      const value = this.tokens[this.at++].text
+      return { kind: "test", field, operator, value }
+    }
     if (this.next?.kind !== "string") throw new Unreadable()
     return { kind: "test", field, operator, value: this.string() }
   }

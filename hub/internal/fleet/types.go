@@ -156,6 +156,8 @@ type Finding struct {
 	Host      string      `json:"host,omitempty"`
 	// Declared is true when Box reported a tool that runs outside its gateway.
 	Declared bool `json:"declared"`
+	// Program is how Box names the program when Box started it, so a policy can name it too.
+	Program string `json:"program,omitempty"`
 
 	container string
 }

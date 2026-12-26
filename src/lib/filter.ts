@@ -51,6 +51,7 @@ const TABS = [
   "paths",
   "fleet",
   "policy",
+  "test",
 ] as const
 export type Tab = (typeof TABS)[number]
 

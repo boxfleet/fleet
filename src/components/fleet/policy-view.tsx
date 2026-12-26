@@ -1,4 +1,4 @@
-import { ArrowRight, CircleCheck, CircleX } from "lucide-react"
+import { ArrowRight, CircleCheck, CircleX, FlaskConical } from "lucide-react"
 import { useDeferredValue, useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -34,6 +34,9 @@ export function PolicyView({
   rule,
   onRule,
   onPreview,
+  draft,
+  onDraft,
+  onTest,
 }: {
   view: FleetView
   boxes: FleetBox[]
@@ -42,9 +45,11 @@ export function PolicyView({
   rule: string | undefined
   onRule: (rule: string | undefined) => void
   onPreview: (app: string) => void
+  draft: string | undefined
+  onDraft: (draft: string | undefined) => void
+  onTest: () => void
 }) {
   const [selectedRev, setSelectedRev] = useState<number>()
-  const [draft, setDraft] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState(false)
   const current = view.revisions.at(-1)
@@ -64,7 +69,7 @@ export function PolicyView({
     try {
       const revision = await publishPolicy(draft!, "Edit policy")
       toast(`Policy r${revision.rev} published.`)
-      setDraft(undefined)
+      onDraft(undefined)
       setSelectedRev(undefined)
     } catch (error) {
       toast.error((error as Error).message)
@@ -136,15 +141,32 @@ export function PolicyView({
           </h2>
           <span className="ml-auto flex gap-2">
             {draft === undefined ? (
-              <Button variant="secondary" onClick={() => setDraft(shown.base)}>
-                {shown.rev === current.rev
-                  ? "Edit"
-                  : `Start from r${shown.rev}`}
-              </Button>
+              <>
+                {shown.rev === current.rev && (
+                  <Button onClick={onTest}>
+                    <FlaskConical aria-hidden /> Test a new policy
+                  </Button>
+                )}
+                <Button variant="secondary" onClick={() => onDraft(shown.base)}>
+                  {shown.rev === current.rev
+                    ? "Edit"
+                    : `Start from r${shown.rev}`}
+                </Button>
+              </>
             ) : (
               <>
-                <Button variant="ghost" onClick={() => setDraft(undefined)}>
+                <Button variant="ghost" onClick={() => onDraft(undefined)}>
                   Discard
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={onTest}
+                  disabled={!draft.trim() || draft === current.base}
+                  title={
+                    draft === current.base ? "Change a rule first" : undefined
+                  }
+                >
+                  <FlaskConical aria-hidden /> Test on real calls
                 </Button>
                 <Button onClick={publish} disabled={busy || !draft.trim()}>
                   Publish to all boxes
@@ -155,7 +177,7 @@ export function PolicyView({
         </div>
         {draft !== undefined ? (
           <>
-            <PolicyEditor value={draft} onChange={setDraft} />
+            <PolicyEditor value={draft} onChange={onDraft} />
             <DraftCheck draft={draft} current={current} />
           </>
         ) : showsSource ? (

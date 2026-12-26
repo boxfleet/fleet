@@ -1,0 +1,16 @@
+name = "parity"
+box_dir = "/tmp/parity/state"
+policy = "/parity/policy.dw"
+
+[agent]
+command = ["/usr/bin/bash", "--noprofile", "--norc", "/parity/agent.sh"]
+workspace = "/tmp/parity/home/project"
+env = { PATH = "/usr/bin", HOME = "/tmp/parity/home", LANG = "C.UTF-8" }
+
+[agent.filesystem]
+read_file = ["/parity/agent.sh"]
+exec = ["/usr/bin/curl"]
+
+[telemetry.records]
+kind = "file"
+destination = "/out/records.jsonl"

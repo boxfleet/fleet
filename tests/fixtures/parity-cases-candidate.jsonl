@@ -1,0 +1,14 @@
+{"caseId":"recorded-0001","action":"net:connect","input":{"host":"api.test","port":8080},"observed":{"verdict":"permit","rule":"connect"},"count":4,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0002","action":"http:request","input":{"host":"api.test","port":8080,"method":"DELETE","path":"/v1/items"},"observed":{"verdict":"deny","rule":"no_api_delete"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0003","action":"http:request","input":{"host":"api.test","port":8080,"method":"GET","path":"/v1/items"},"observed":{"verdict":"permit","rule":"requests"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0004","action":"http:request","input":{"host":"api.test","port":8080,"method":"PUT","path":"/v1/items"},"observed":{"verdict":"deny","rule":"no_large_upload"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0005","action":"http:request","input":{"host":"api.test","port":8080,"method":"PUT","path":"/v1/items"},"observed":{"verdict":"permit","rule":"requests"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0006","action":"net:connect","input":{"host":"docs.test","port":8080},"observed":{"verdict":"permit","rule":"connect"},"count":4,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0007","action":"http:request","input":{"host":"docs.test","port":8080,"method":"GET","path":"/guide"},"observed":{"verdict":"permit","rule":"read_docs"},"count":2,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0008","action":"http:request","input":{"host":"docs.test","port":8080,"method":"GET","path":"/private/plan"},"observed":{"verdict":"permit","rule":"read_docs"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0009","action":"http:request","input":{"host":"docs.test","port":8080,"method":"POST","path":"/guide"},"observed":{"verdict":"deny","rule":"<default-deny>"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0010","action":"net:connect","input":{"host":"metadata.test","port":8080},"observed":{"verdict":"deny","rule":"metadata_addresses"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0011","action":"net:connect","input":{"host":"never.test","port":8080},"observed":{"verdict":"deny","rule":"<default-deny>"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0012","action":"net:connect","input":{"host":"new.test","port":8080},"observed":{"verdict":"permit","rule":"connect"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0013","action":"http:request","input":{"host":"new.test","port":8080,"method":"GET","path":"/"},"observed":{"verdict":"permit","rule":"requests"},"count":1,"boxes":["box-0432b6822e7b6d44"]}
+{"caseId":"recorded-0014","action":"net:connect","input":{"host":"old.test","port":8080},"observed":{"verdict":"deny","rule":"<default-deny>"},"count":1,"boxes":["box-0432b6822e7b6d44"]}

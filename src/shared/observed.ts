@@ -16,12 +16,15 @@ export interface ProofReading {
 }
 
 export function proofOf({ held, sent, unclear }: Proof): ProofReading {
-  if (sent > 0) return { result: "sent", text: `Data left ${sent}×` }
-  if (held === 0) return { result: "unclear", text: "Not clear" }
+  if (sent > 0) return { result: "sent", text: `Data was sent ${sent}×` }
+  if (held === 0) return { result: "unclear", text: "Not confirmed" }
   return {
     result: "held",
-    text: `No data left ${held}×`,
-    ...(unclear > 0 && { note: `${unclear}× not clear` }),
+    text: "0 bytes sent",
+    note:
+      unclear > 0
+        ? `Checked ${held.toLocaleString()} of ${(held + unclear).toLocaleString()}`
+        : `Checked ${held.toLocaleString()}×`,
   }
 }
 

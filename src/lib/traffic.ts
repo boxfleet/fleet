@@ -56,6 +56,8 @@ const BURST_MS = 900
 const TRAIL = 0.16
 const MAX_FLIGHTS = 220
 const HIT_RADIUS = 20
+/** The pieces of a stopped call, which fly back towards its box. */
+const SHARDS = 9
 const FAINT = 0.1
 /** Above the gate and its label. */
 const DETOUR_Y = 6
@@ -363,10 +365,32 @@ export class TrafficRenderer {
 
   private drawStop(at: Point, t: number) {
     const { context } = this
+    const out = 1 - (1 - t) ** 3
+    const reach = 30 + 60 * out
+    const glow = context.createLinearGradient(0, at.y - reach, 0, at.y + reach)
+    glow.addColorStop(0, "transparent")
+    glow.addColorStop(0.5, COLORS.stop)
+    glow.addColorStop(1, "transparent")
+    context.save()
+    context.globalAlpha = (1 - t) ** 2
+    context.fillStyle = glow
+    context.fillRect(at.x - 1.5, at.y - reach, 3, reach * 2)
+    context.restore()
+    context.lineWidth = 1.5
+    context.globalAlpha = (1 - t) ** 2
+    context.beginPath()
+    for (let shard = 0; shard < SHARDS; shard++) {
+      const angle = Math.PI * (0.6 + (0.8 * shard) / (SHARDS - 1))
+      const distance = (14 + 13 * ((shard * 7) % 5)) * out
+      const [x, y] = [Math.cos(angle), Math.sin(angle)]
+      context.moveTo(at.x + x * distance, at.y + y * distance)
+      context.lineTo(at.x + x * (distance + 6), at.y + y * (distance + 6))
+    }
+    context.stroke()
     context.lineWidth = 2
     context.globalAlpha = (1 - t) * 0.7
     context.beginPath()
-    context.arc(at.x, at.y, 6 + 24 * (1 - (1 - t) ** 3), 0, Math.PI * 2)
+    context.arc(at.x, at.y, 6 + 24 * out, 0, Math.PI * 2)
     context.stroke()
     // The cross says "denied" without the colour.
     context.globalAlpha = 1 - t ** 3

@@ -1,3 +1,5 @@
+import { evaluate, parsePolicy, type Rule } from "./dogwood.ts"
+
 const LABEL = "[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?"
 const HOST = new RegExp(`^(?=.{1,253}$)${LABEL}(?:\\.${LABEL})+$`)
 
@@ -26,6 +28,46 @@ when { context.input.host == "${host}" };`
     permit(slug(host), "net:connect"),
     permit(`${slug(host)}_requests`, "http:request"),
   ].join("\n\n")
+}
+
+const PROGRAM = /^~?(?:\/[\w.+@-]+)+$/
+
+/** An agent can choose the name of a file that it builds, so only plain paths reach policy text. */
+export const isBlockableProgram = (program: string) => PROGRAM.test(program)
+
+const programRuleId = (program: string) =>
+  `fleet_block_program_${program.replace(/[^A-Za-z0-9]/g, "_")}`
+
+export function blockProgram(base: string, program: string): string {
+  if (!isBlockableProgram(program))
+    throw new Error(`Not a plain path: ${program}`)
+  return `${base.trimEnd()}
+
+@id("${programRuleId(program)}")
+@description("The security team blocked ${program} for every agent.")
+forbid (principal, action == Box::Action::"shell:spawn", resource)
+when { context.input.program_path == "${program}" };
+`
+}
+
+export function unblockProgram(base: string, program: string): string {
+  const id = programRuleId(program)
+  const rule = parsePolicy(base).find((known) => known.id === id)
+  if (!rule) return base
+  return `${base.slice(0, rule.from).trimEnd()}\n${base.slice(rule.to)}`
+}
+
+/** The rule that stops Box from starting a program, and whether `unblockProgram` can remove it. */
+export function programBlock(
+  rules: Rule[],
+  program: string
+): { rule: string; removable: boolean } | undefined {
+  const { cause, rule } = evaluate(rules, "shell:spawn", {
+    program_path: program,
+  })
+  return cause === "forbidden"
+    ? { rule, removable: rule === programRuleId(program) }
+    : undefined
 }
 
 export function renderPolicy(

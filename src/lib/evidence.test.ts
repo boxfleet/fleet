@@ -1,8 +1,15 @@
 import { expect, test } from "vitest"
 
+import { blockProgram } from "@/shared/policy"
 import { serviceOf } from "@/shared/services"
 import type { Finding, Revision, Sensor } from "@/shared/types"
-import { effectOf, isCurrent, openBlocksOf, outsideOf } from "./evidence"
+import {
+  effectOf,
+  isCurrent,
+  openBlocksOf,
+  outsideOf,
+  programStateOf,
+} from "./evidence"
 import type { FleetBox } from "./fleet-model"
 
 const NODE = "node-a"
@@ -197,5 +204,27 @@ test("traffic outside Box names one address and counts several", () => {
     undefined,
     { title: "203.0.113.7:443", connections: 2, runIds },
     { title: "2 addresses", connections: 4, runIds },
+  ])
+})
+
+test("a program can be blocked only when Box started it, and the block counts when the box loads it", () => {
+  const program = "/opt/tools/sync"
+  const direct = finding("a", { kind: "direct", host: undefined, program })
+  const open = { ...revision(1, 0, []), text: "" }
+  const blocked = { ...revision(2, 1, []), text: blockProgram("", program) }
+  const state = (seen: Finding, revisions: Revision[], loaded = "r1.dw") =>
+    programStateOf(seen, { revisions }, [box("a", loaded)])
+  expect([
+    state({ ...direct, program: undefined }, [open]),
+    state({ ...direct, program: '/opt/a"b' }, [open]),
+    state(direct, [open]),
+    state(direct, [open, blocked]),
+    state(direct, [open, blocked], "r2.dw"),
+  ]).toEqual([
+    { kind: "not_started_by_box" },
+    { kind: "not_started_by_box" },
+    { kind: "open", program },
+    { kind: "blocked", program, removable: true, loaded: false },
+    { kind: "blocked", program, removable: true, loaded: true },
   ])
 })

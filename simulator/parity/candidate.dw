@@ -1,0 +1,26 @@
+@id("connect")
+permit (principal, action == Box::Action::"net:connect", resource)
+when {
+  context.input.host == "metadata.test" || context.input.host == "docs.test" ||
+  context.input.host == "api.test" || context.input.host == "new.test"
+};
+
+@id("read_docs")
+permit (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "docs.test" && context.input.method == "GET" };
+
+@id("requests")
+permit (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.test" || context.input.host == "new.test" };
+
+@id("no_api_delete")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.test" && context.input.method == "DELETE" };
+
+@id("no_large_upload")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.method == "PUT" && context.input.body_bytes > 10 };
+
+@id("metadata_addresses")
+forbid (principal, action == Box::Action::"net:connect", resource)
+when { context.input has ip4 && context.input.ip4 like "169.254.*" };

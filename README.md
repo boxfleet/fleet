@@ -6,7 +6,8 @@ send their OpenTelemetry records straight to the hub.
 
 ![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp)
 
-The screenshots show the simulated boxes that `npm run demo` starts.
+The screenshots show the simulated boxes that `npm run demo` starts, except those of Attack paths and Policy, which
+show [real boxes on Kubernetes](#run-real-boxes-on-kubernetes).
 
 ## Run
 
@@ -58,7 +59,10 @@ because both use the same ports.
 - **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they
   also show which boxes still send data, and those boxes get an amber line on the map.
 - **See what goes around Box.** A dashed red line on the map shows a tool that connects without Box.
-- **Check a denial.** The Blocked tab shows whether a sensor saw data leave.
+- **Block a tool that goes around Box.** The Observed tab adds a rule that stops Box from starting the tool. A block of
+  its address would not help, because its traffic does not go through Box. The tab offers this only for a program that
+  Box reported to start. The rule is part of the base policy, and the same tab removes it.
+- **Check a denial.** The Blocked tab shows how many denied calls a sensor checked, and whether it saw data leave.
 - **Watch a rollout.** In 3D, each shield opens when you publish and closes only when its box reports the new policy.
 - **Simulate an attack.** Pick a box. Its agent reads a poisoned issue, then tries to read `.env` and to send data
   out. In 3D the camera follows the attack. Drag or press Esc to move the camera yourself. In the demo, the same attack
@@ -193,6 +197,16 @@ give the hub a name, a group and an agent type. `POST /api/profiles` does the sa
 
 Point the box's policy at the current `.dw` file in `data/`. A box loads a new policy the next time it starts.
 
+## Test a policy before you publish it
+
+What would a new policy break? **Test a policy** takes the calls that your agents already made, and lets the new policy
+decide each of them again. Switch an app off, and see which agents lose it. No call is sent, and no box changes until
+you publish. The verdicts come from the policy engine of Box itself.
+
+This needs the Go hub. See [Draft and test a policy change](docs/policy-changes.md).
+
+![Recorded calls fly from the agents through the new policy, which stops the calls to Dropbox](docs/images/policy-replay.webp)
+
 ## What the statuses mean
 
 | Status | Meaning |
@@ -255,6 +269,8 @@ npm test
 version, run `npx tsx scripts/pin-box-format.ts <git ref>`.
 
 `tests/fixtures/real-box-v0.4.1.jsonl` holds what a real Box v0.4.1 sent for five `curl` requests.
+
+The hub and the simulator have their own tests: `make -C hub test` and `make -C simulator test`.
 
 ## Third-party files
 

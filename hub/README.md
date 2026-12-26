@@ -29,6 +29,7 @@ Each setting is a flag or an environment variable. A flag wins.
 | `-control` | `HUB_CONTROL_ADDR` | `127.0.0.1:4318` | Listen address for `/api/*` and the UI |
 | `-data` | `HUB_DATA` | `data` | Directory for policy revisions and box status |
 | `-base-policy` | `HUB_BASE_POLICY` | built in | Dogwood file for the first revision |
+| `-simulator` | `HUB_SIMULATOR` | none | Program that tests a policy draft, such as [`simulator/run.sh`](../docs/policy-changes.md) |
 | `-read-only` | `HUB_READ_ONLY` | `false` | Refuse policy changes |
 
 `HUB_HOST` and `HUB_PORT` set both addresses at once.

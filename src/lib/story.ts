@@ -152,12 +152,21 @@ type Listener = (decisions: Decision[]) => void
 const trafficListeners = new Set<Listener>()
 const staged = new Set<string>()
 
+let isReplaying = false
+
 const show: Listener = (decisions) =>
   trafficListeners.forEach((listener) => listener(decisions))
 
-onDecisions((decisions) =>
+onDecisions((decisions) => {
+  if (isReplaying) return
   show(decisions.filter(({ boxName }) => !staged.has(boxName)))
-)
+})
+
+/** Holds the live decisions back, so that a replay can show recorded ones in their place. */
+export function replaceTraffic() {
+  isReplaying = true
+  return { show, end: () => void (isReplaying = false) }
+}
 
 /** Live decisions, except that the story shows those of its boxes at its own pace. */
 export function onTraffic(listener: Listener) {

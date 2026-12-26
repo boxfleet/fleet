@@ -1,0 +1,18 @@
+@id("connect")
+permit (principal, action == Box::Action::"net:connect", resource)
+when {
+  context.input.host == "metadata.test" || context.input.host == "docs.test" ||
+  context.input.host == "api.test" || context.input.host == "old.test"
+};
+
+@id("requests")
+permit (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "docs.test" || context.input.host == "api.test" || context.input.host == "old.test" };
+
+@id("no_private_docs")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "docs.test" && context.input.path like "/private/*" };
+
+@id("metadata_addresses")
+forbid (principal, action == Box::Action::"net:connect", resource)
+when { context.input has ip4 && context.input.ip4 like "169.254.*" };

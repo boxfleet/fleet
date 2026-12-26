@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 
+import type { PolicyDraft, PolicyReplay } from "@/shared/policy-change"
 import { trim } from "@/shared/trim"
 import {
   copyKey,
@@ -188,13 +189,21 @@ export function onDecisions(listener: (decisions: Decision[]) => void) {
   return () => void decisionListeners.delete(listener)
 }
 
-async function send<T = Revision>(path: string, body: object): Promise<T> {
+const NO_ADVICE =
+  "This hub cannot replay calls. Use the Go hub, or run `discover -serve` beside this one."
+
+async function send<T = Revision>(
+  path: string,
+  body: object,
+  missing?: string
+): Promise<T> {
   const response = await fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   })
   const answer = await response.json().catch(() => ({}))
+  if (missing && response.status === 404) throw new Error(missing)
   if (!response.ok) throw new Error(answer.error ?? "The hub did not answer.")
   return answer
 }
@@ -210,5 +219,9 @@ export const startCopy = (box: string, rule?: string) =>
   send<CopyRun>("/api/copies", { box, rule })
 export const startWayIn = (attack: string) =>
   send<WayInRun>("/api/way-in", { attack })
+export const draftFromUse = (leaveOut: string[]) =>
+  send<PolicyDraft>("/api/change/draft", { leaveOut }, NO_ADVICE)
+export const replayPolicy = (text: string) =>
+  send<PolicyReplay>("/api/change/replay", { text }, NO_ADVICE)
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })

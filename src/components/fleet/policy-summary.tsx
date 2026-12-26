@@ -172,13 +172,32 @@ export function PolicySummary({
         <Notice
           icon={<TriangleAlert aria-hidden className="size-4 text-wait" />}
         >
-          {overridden.map(({ host, permit, forbid }) => (
-            <p key={host}>
-              <span className="font-medium">{host}</span> is permitted by{" "}
-              <RuleLink id={permit} onRule={onRule} />, but{" "}
-              <RuleLink id={forbid} onRule={onRule} /> overrides it.
-            </p>
-          ))}
+          {[...new Set(overridden.map(({ forbid }) => forbid))].map(
+            (forbid) => {
+              const closed = overridden.filter((o) => o.forbid === forbid)
+              const [{ host, permit }] = closed
+              return (
+                <p key={forbid}>
+                  {closed.length === 1 ? (
+                    <>
+                      <span className="font-medium">{host}</span> is permitted
+                      by <RuleLink id={permit} onRule={onRule} />, but{" "}
+                      <RuleLink id={forbid} onRule={onRule} /> overrides it.
+                    </>
+                  ) : (
+                    <>
+                      <RuleLink id={forbid} onRule={onRule} /> overrides the
+                      permits of {closed.length} hosts:{" "}
+                      <span className="font-medium">
+                        {closed.map(({ host }) => host).join(", ")}
+                      </span>
+                      .
+                    </>
+                  )}
+                </p>
+              )
+            }
+          )}
         </Notice>
       )}
       <Section

@@ -3,6 +3,7 @@ package fleet
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ const (
 	maxDenials   = 500
 	maxRules     = 500
 	maxDecisions = 400
+	maxRecorded  = 20_000
 	maxSeen      = 20_000
 
 	silentAfter  = int64(90 * time.Second / time.Millisecond)
@@ -79,6 +81,7 @@ type Fleet struct {
 	ruleHits  *ordered[RuleHits]
 	seen      *set
 	decisions []Decision
+	recorded  []Decision
 	revisions []policy.Revision
 	findings  *ordered[Finding]
 	sensors   *ordered[Sensor]
@@ -127,15 +130,11 @@ func (f *Fleet) Ingest(records []otlp.Record) int {
 			accepted++
 			continue
 		}
+		if !fromBox(record) {
+			continue
+		}
 		runID, boxName := text(record.Resource[runIDKey]), text(record.Resource[boxNameKey])
-		// Only the box's own records are evidence. A relayed agent payload carries source "agent".
-		if text(record.Resource[boxSourceKey]) != "box" || runID == "" || boxName == "" {
-			continue
-		}
-		if record.Scope != policyScope && record.Scope != controlScope {
-			continue
-		}
-		id := record.TraceID + ":" + record.SpanID
+		id := idOf(record)
 		if _, ok := f.seen.get(id); ok {
 			continue
 		}
@@ -143,7 +142,7 @@ func (f *Fleet) Ingest(records []otlp.Record) int {
 
 		run := f.runOf(runID, boxName, record.At)
 		if record.Scope == policyScope {
-			f.decide(run, id, record)
+			f.decide(run, record)
 		} else {
 			f.control(run, record.Attributes, record.At)
 		}
@@ -285,12 +284,50 @@ func (f *Fleet) runOf(id, boxName string, at int64) *Run {
 	return run
 }
 
-func (f *Fleet) decide(run *Run, id string, record otlp.Record) {
+func (f *Fleet) decide(run *Run, record otlp.Record) {
+	decision := decisionOf(record)
+	if decision.Verdict == Permit {
+		run.Permits++
+	} else {
+		run.Denies++
+	}
+
+	f.decisions = appendRecent(f.decisions, decision, maxDecisions)
+	f.newDecisions = appendRecent(f.newDecisions, decision, maxDecisions)
+	f.recorded = appendRecent(f.recorded, decision, maxRecorded)
+	// One HTTP call is two decisions, so a connection that goes ahead waits for its request.
+	if decision.Host == "" || decision.Method != "" || !goesAhead(decision) {
+		if decision.Host != "" {
+			f.visit(decision.Host, decision.Verdict)
+		}
+		f.travel(decision)
+	}
+	f.hit(decision.Rule)
+	if decision.Verdict == Deny {
+		f.deny(decision)
+	}
+	f.follow(run, decision, record)
+}
+
+// Recorded returns the decisions that a draft policy can rest on. They go further back than those of
+// a snapshot.
+func (f *Fleet) Recorded() []Decision { return slices.Clone(f.recorded) }
+
+// ReadDecision returns the policy decision in a record, and false when the record is not one that Box
+// itself made.
+func ReadDecision(record otlp.Record) (Decision, bool) {
+	if !fromBox(record) || record.Scope != policyScope {
+		return Decision{}, false
+	}
+	return decisionOf(record), true
+}
+
+func decisionOf(record otlp.Record) Decision {
 	a := record.Attributes
 	decision := Decision{
-		ID:          id,
-		RunID:       run.RunID,
-		BoxName:     run.BoxName,
+		ID:          idOf(record),
+		RunID:       text(record.Resource[runIDKey]),
+		BoxName:     text(record.Resource[boxNameKey]),
 		At:          record.At,
 		Action:      text(a[actionKey]),
 		Category:    text(a[categoryKey]),
@@ -311,25 +348,8 @@ func (f *Fleet) decide(run *Run, id string, record otlp.Record) {
 	}
 	if a[verdictKey] == string(Permit) {
 		decision.Verdict = Permit
-		run.Permits++
-	} else {
-		run.Denies++
 	}
-
-	f.decisions = appendRecent(f.decisions, decision)
-	f.newDecisions = appendRecent(f.newDecisions, decision)
-	// One HTTP call is two decisions, so a connection that goes ahead waits for its request.
-	if decision.Host == "" || decision.Method != "" || !goesAhead(decision) {
-		if decision.Host != "" {
-			f.visit(decision.Host, decision.Verdict)
-		}
-		f.travel(decision)
-	}
-	f.hit(decision.Rule)
-	if decision.Verdict == Deny {
-		f.deny(decision)
-	}
-	f.follow(run, decision, record)
+	return decision
 }
 
 func (f *Fleet) travel(decision Decision) {
@@ -451,9 +471,9 @@ func (f *Fleet) expireRuns() {
 	}
 }
 
-func appendRecent(decisions []Decision, decision Decision) []Decision {
+func appendRecent(decisions []Decision, decision Decision, most int) []Decision {
 	decisions = append(decisions, decision)
-	return decisions[max(0, len(decisions)-maxDecisions):]
+	return decisions[max(0, len(decisions)-most):]
 }
 
 func text(value any) string {
@@ -480,6 +500,15 @@ func texts(value any) []string {
 		}
 	}
 	return found
+}
+
+func idOf(record otlp.Record) string { return record.TraceID + ":" + record.SpanID }
+
+// fromBox accepts only the box's own records. A relayed agent payload carries source "agent".
+func fromBox(record otlp.Record) bool {
+	return text(record.Resource[boxSourceKey]) == "box" &&
+		text(record.Resource[runIDKey]) != "" && BoxNameOf(record) != "" &&
+		(record.Scope == policyScope || record.Scope == controlScope)
 }
 
 func BoxNameOf(record otlp.Record) string { return text(record.Resource[boxNameKey]) }

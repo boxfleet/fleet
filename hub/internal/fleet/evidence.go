@@ -25,6 +25,7 @@ const (
 	maxFindings = 500
 	maxSensors  = 1_000
 	maxSenders  = 4_000
+	maxPrograms = 200
 
 	evaluateEvery = int64(time.Second / time.Millisecond)
 	// Box and the sensor send at different times, so each side waits for the other.
@@ -99,6 +100,7 @@ type trace struct {
 	misses     int
 	container  *container
 	nativeAt   int64
+	programs   map[string]bool
 	firstAt    int64
 	forgotAt   int64
 }
@@ -213,7 +215,9 @@ func (f *Fleet) Sent(from string) {
 func (f *Fleet) trace(run *Run, nanos int64) *trace {
 	t, ok := f.evidence.traces[run.RunID]
 	if !ok {
-		t = &trace{boxName: run.BoxName, attempts: newOrdered[*attempt](), firstAt: nanos}
+		t = &trace{
+			boxName: run.BoxName, attempts: newOrdered[*attempt](), programs: map[string]bool{}, firstAt: nanos,
+		}
 		f.evidence.traces[run.RunID] = t
 	}
 	t.firstAt = min(t.firstAt, nanos)
@@ -226,6 +230,12 @@ func (f *Fleet) follow(run *Run, decision Decision, record otlp.Record) {
 		t := f.trace(run, record.AtNanos)
 		if t.nativeAt == 0 {
 			t.nativeAt = record.AtNanos
+		}
+		return
+	}
+	if decision.Action == "shell:spawn" && decision.Verdict == Permit {
+		if t := f.trace(run, record.AtNanos); len(t.programs) < maxPrograms {
+			t.programs[decision.Resource] = true
 		}
 		return
 	}
@@ -597,11 +607,33 @@ func (f *Fleet) explainDirect() {
 		next.BoxName = t.boxName
 		next.Declared = finding.Kind == Direct &&
 			(finding.Declared || t.nativeAt > 0 && t.nativeAt/int64(time.Millisecond) <= finding.FirstAt)
+		if finding.Kind == Direct && finding.Program == "" {
+			next.Program = t.programOf(finding.Binary)
+		}
 		if next != finding {
 			f.findings.set(id, next)
 			f.changedFindings.set(id, struct{}{})
 		}
 	}
+}
+
+// programOf finds the name that Box gives to a file: Box writes its home folder as "~".
+func (t *trace) programOf(binary string) string {
+	if t.programs[binary] {
+		return binary
+	}
+	for program := range t.programs {
+		path, inHome := strings.CutPrefix(program, "~")
+		if home, same := strings.CutSuffix(binary, path); inHome && same && isHome(home) {
+			return program
+		}
+	}
+	return ""
+}
+
+func isHome(folder string) bool {
+	parent, _, nested := strings.Cut(strings.TrimPrefix(folder, "/"), "/")
+	return folder == "/root" || nested && (parent == "home" || parent == "Users")
 }
 
 // forget also gives up on connections that are older than the call, because it could explain them.

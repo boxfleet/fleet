@@ -1,5 +1,7 @@
 import { evidenceOf } from "@/shared/coverage"
+import { parsePolicy } from "@/shared/dogwood"
 import { isWatching, targetOf } from "@/shared/observed"
+import { isBlockableProgram, programBlock } from "@/shared/policy"
 import { serviceOf, type Service } from "@/shared/services"
 import { TREND_MINUTES } from "@/shared/trend"
 import type { BoxRun, Finding, Revision } from "@/shared/types"
@@ -118,6 +120,38 @@ export function openBlocksOf(view: Evidence, boxes: FleetBox[]): OpenBlock[] {
       .filter(({ state }) => state === "open")
       .map(({ box, connections }) => ({ box, app: service.id, connections }))
   )
+}
+
+/** What the policy does about a program that connects without Box. */
+export type ProgramState =
+  | { kind: "not_started_by_box" }
+  | { kind: "open"; program: string }
+  | { kind: "blocked"; program: string; removable: boolean; loaded: boolean }
+
+export function programStateOf(
+  { program, ...finding }: Finding,
+  { revisions }: Pick<Evidence, "revisions">,
+  boxes: FleetBox[]
+): ProgramState {
+  if (!program || !isBlockableProgram(program))
+    return { kind: "not_started_by_box" }
+  const blockIn = (revision: Revision | undefined) => {
+    try {
+      return revision && programBlock(parsePolicy(revision.text), program)
+    } catch {
+      return undefined
+    }
+  }
+  const block = blockIn(revisions.at(-1))
+  if (!block) return { kind: "open", program }
+  const run = runOf(finding, boxes)?.run
+  const loaded = run && revisions.find((revision) => evidenceOf(run, revision))
+  return {
+    kind: "blocked",
+    program,
+    removable: block.removable,
+    loaded: blockIn(loaded) !== undefined,
+  }
 }
 
 const runOf = (finding: Finding, boxes: FleetBox[]) =>
