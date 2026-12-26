@@ -1,6 +1,39 @@
 # Draft and test a policy change
 
-Two command-line tools help you to change a policy with evidence. Neither one changes a policy or a box.
+The **Policy** tab and two command-line tools help you to change a policy with evidence. Nothing reaches a box until you
+publish the change yourself.
+
+## In the UI
+
+1. Build the simulator once, and start the Go hub with it:
+
+   ```bash
+   make -C simulator image
+   make -C hub build
+   HUB_SIMULATOR="$PWD/simulator/run.sh" hub/bin/hub
+   ```
+
+2. In the **Policy** tab, click **Draft from recorded use**. Clear each destination that the agents do not need.
+3. Click **Create the draft**. The draft opens in the editor, where you can change it.
+4. Click **Test the draft**. The panel shows which recorded decisions the draft would change, and which stay unknown.
+5. Click **Publish to all boxes** when you agree with the result.
+
+![The draft in the editor, and beside it the recorded calls that it would deny](images/policy-impact.webp)
+
+You can also click **Edit** and test a change that you write yourself. The test includes the hosts that you blocked or
+allowed from the map. The UI covers all boxes of the hub, because they share one policy. For one box, use `discover -box`.
+
+A simulator is a program on the computer of the hub, so the container image of the hub does not have one. For a hub in a
+cluster, or an earlier hub, forward its control port and serve both functions from your computer:
+
+```bash
+cd hub
+go run ./cmd/discover -hub http://127.0.0.1:4319 -serve 127.0.0.1:4320 -simulator ../simulator/run.sh
+```
+
+Then start the UI with `HUB_PORT=4319 ADVICE_PORT=4320 npm run web`.
+
+## On the command line
 
 | Tool | Question | Location |
 | --- | --- | --- |
@@ -9,7 +42,7 @@ Two command-line tools help you to change a policy with evidence. Neither one ch
 
 You need Go 1.27 for the first tool and Docker for the second one.
 
-## 1. Draft a policy
+### 1. Draft a policy
 
 ```bash
 cd hub
@@ -37,7 +70,7 @@ It limits methods, but not paths. The tool refuses to draft from a policy that a
 The folder then holds `baseline.dw`, `candidate.dw`, `report.json` with the evidence, and `cases.jsonl` with the
 recorded decisions.
 
-## 2. Compare the two policies
+### 2. Compare the two policies
 
 ```bash
 make -C simulator image
@@ -81,7 +114,8 @@ An unknown input leaves a case unknown only when it could change the verdict.
 - Box v0.4.1 does not record which policy made a decision. When an earlier policy gave the same verdict as the current
   one, the tool cannot see the difference.
 - A permit does not mean that a request works. Box has other checks after the policy, and `box.toml` is not read.
-- The hub keeps recent decisions only. For a longer period, collect the records in a file.
+- The hub keeps the last 20,000 decisions in memory, and a restart clears them. An earlier hub gives only its recent
+  decisions. For a longer period, collect the records in a file.
 - The engine is that of Box v0.4.1. For another release, change the tag in `simulator/Cargo.toml` and `BOX_VERSION`.
 
 ## Tests

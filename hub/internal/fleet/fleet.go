@@ -3,6 +3,7 @@ package fleet
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ const (
 	maxDenials   = 500
 	maxRules     = 500
 	maxDecisions = 400
+	maxRecorded  = 20_000
 	maxSeen      = 20_000
 
 	silentAfter  = int64(90 * time.Second / time.Millisecond)
@@ -79,6 +81,7 @@ type Fleet struct {
 	ruleHits  *ordered[RuleHits]
 	seen      *set
 	decisions []Decision
+	recorded  []Decision
 	revisions []policy.Revision
 	findings  *ordered[Finding]
 	sensors   *ordered[Sensor]
@@ -289,8 +292,9 @@ func (f *Fleet) decide(run *Run, record otlp.Record) {
 		run.Denies++
 	}
 
-	f.decisions = appendRecent(f.decisions, decision)
-	f.newDecisions = appendRecent(f.newDecisions, decision)
+	f.decisions = appendRecent(f.decisions, decision, maxDecisions)
+	f.newDecisions = appendRecent(f.newDecisions, decision, maxDecisions)
+	f.recorded = appendRecent(f.recorded, decision, maxRecorded)
 	// One HTTP call is two decisions, so a connection that goes ahead waits for its request.
 	if decision.Host == "" || decision.Method != "" || !goesAhead(decision) {
 		if decision.Host != "" {
@@ -304,6 +308,10 @@ func (f *Fleet) decide(run *Run, record otlp.Record) {
 	}
 	f.follow(run, decision, record)
 }
+
+// Recorded returns the decisions that a draft policy can rest on. They go further back than those of
+// a snapshot.
+func (f *Fleet) Recorded() []Decision { return slices.Clone(f.recorded) }
 
 // ReadDecision returns the policy decision in a record, and false when the record is not one that Box
 // itself made.
@@ -463,9 +471,9 @@ func (f *Fleet) expireRuns() {
 	}
 }
 
-func appendRecent(decisions []Decision, decision Decision) []Decision {
+func appendRecent(decisions []Decision, decision Decision, most int) []Decision {
 	decisions = append(decisions, decision)
-	return decisions[max(0, len(decisions)-maxDecisions):]
+	return decisions[max(0, len(decisions)-most):]
 }
 
 func text(value any) string {

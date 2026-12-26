@@ -325,4 +325,5 @@ func TestBoundsWhatAnAgentCanMakeTheHubRemember(t *testing.T) {
 	assert.Len(t, snapshot.RuleHits, 500)
 	assert.Len(t, snapshot.Decisions, 400)
 	assert.Equal(t, "h2099.test", snapshot.Decisions[399].Host)
+	assert.Len(t, f.Recorded(), 2_100, "a policy test covers more than a snapshot shows")
 }

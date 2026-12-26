@@ -235,7 +235,7 @@ fn a_case_that_is_not_understood_stops_the_run() {
         (GET.replace("path", "pathname"), "unknown field `pathname`"),
         (GET.replace("docs.test", "Docs.test"), "not a host as Box spells it"),
         (GET.replace("http:request", "fs:read"), "unknown variant `fs:read`"),
-        (format!("{GET}\n{GET}"), "case line 2: \"get\" is the ID of an earlier case"),
+        (format!("{GET}\n{GET}"), "case \"get\": an earlier case has this ID"),
         (String::new(), "there are no cases"),
     ] {
         let error = case::read(&line).expect_err(problem);

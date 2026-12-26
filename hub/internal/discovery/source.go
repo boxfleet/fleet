@@ -14,6 +14,7 @@ import (
 
 	"strands-fleet/hub/internal/fleet"
 	"strands-fleet/hub/internal/otlp"
+	"strands-fleet/hub/internal/policy"
 )
 
 const (
@@ -31,8 +32,8 @@ type Evidence struct {
 	Decisions []fleet.Decision
 	Findings  []fleet.Finding
 	Profiles  []fleet.Profile
-	// Policy is the newest policy of the hub, or empty when the evidence comes from a file.
-	Policy string
+	// Revision is the newest policy of the hub, or empty when the evidence comes from a file.
+	Revision policy.Revision
 }
 
 // ReadRecords reads OTLP JSON lines, as Box writes them to a file target.
@@ -113,7 +114,7 @@ func ReadHub(address string) (Evidence, error) {
 	}
 	evidence := Evidence{Decisions: snapshot.Decisions, Findings: snapshot.Findings, Profiles: snapshot.Profiles}
 	if len(snapshot.Revisions) > 0 {
-		evidence.Policy = snapshot.Revisions[len(snapshot.Revisions)-1].Text
+		evidence.Revision = snapshot.Revisions[len(snapshot.Revisions)-1]
 	}
 	return evidence, nil
 }

@@ -121,6 +121,27 @@ const list = (words: string[]) =>
     ? words.join("")
     : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`
 
+/** The destinations when a rule covers all but a list of them, as in the rules of a recorded draft. */
+function exceptHosts({ when }: Rule): string[] | undefined {
+  if (when.kind !== "not") return undefined
+  const hosts = new Map<string, string[]>()
+  for (const part of when.part.kind === "or" ? when.part.parts : [when.part]) {
+    const given = new Map<string, string>()
+    for (const test of conjuncts(part)) {
+      if (test.kind !== "test" || test.operator !== "==") return undefined
+      given.set(test.field, test.value)
+    }
+    const { host, port, method, ...others } = Object.fromEntries(given)
+    if (!host || Object.keys(others).length > 0) return undefined
+    const address = port && port !== "443" ? `${host}:${port}` : host
+    const methods = hosts.get(address) ?? []
+    hosts.set(address, method ? [...methods, method] : methods)
+  }
+  return [...hosts].map(([address, methods]) =>
+    methods.length > 0 ? `${address} (${methods.join(", ")})` : address
+  )
+}
+
 /** One sentence for a rule, or `undefined` when the reader does not understand all of it. */
 export function sentenceOf(rule: Rule): string | undefined {
   const { targets, only, unread } = readRule(rule)
@@ -128,6 +149,9 @@ export function sentenceOf(rule: Rule): string | undefined {
   const verbs = rule.actions.length
     ? list(rule.actions.map((action) => VERBS[action] ?? action))
     : "do"
+  const except = exceptHosts(rule)
+  if (except)
+    return `Agents ${rule.effect === "permit" ? "can" : "cannot"} ${verbs} ${anything(rule.actions)}, except ${list(except)}.`
   const what = targets ? list(targets.values) : anything(rule.actions)
   const when = only.length ? `, only when the ${list(only)}` : ""
   return `Agents ${rule.effect === "permit" ? "can" : "cannot"} ${verbs} ${what}${when}.`
@@ -145,18 +169,20 @@ export interface HostReach {
 const isNetwork = (action: string) =>
   action === "net:connect" || action === "http:request"
 
-/** What a plain HTTPS GET to a host meets. Box decides the connection first, then the request. */
+/**
+ * What a plain HTTPS request to a host meets. Box decides the connection first, then the request.
+ * One method that works is enough, because model APIs take only POST.
+ */
 export function reachOf(rules: Rule[], host: string): HostReach {
   const input = { host: host.replaceAll("*", "any"), port: "443" }
   const connect = evaluate(rules, "net:connect", input)
   if (connect.cause === "forbidden")
     return { host, reach: "blocked", rule: connect.rule }
   if (connect.verdict === "deny") return { host, reach: "denied" }
-  const request = evaluate(rules, "http:request", {
-    ...input,
-    method: "GET",
-    path: "/",
-  })
+  const [get, post] = ["GET", "POST"].map((method) =>
+    evaluate(rules, "http:request", { ...input, method, path: "/" })
+  )
+  const request = post.verdict === "permit" ? post : get
   if (request.cause === "forbidden")
     return { host, reach: "blocked", rule: request.rule }
   if (request.verdict === "deny")

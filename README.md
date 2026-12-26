@@ -115,9 +115,12 @@ Point the box's policy at the current `.dw` file in `data/`. A box loads a new p
 
 ## Draft and test a policy change
 
-Two command-line tools work on what the boxes recorded. `discover` drafts a policy that permits only what an agent used.
-`box-policy-simulate` shows which recorded decisions a new policy would change, with the policy engine of Box itself.
+The Policy tab drafts a narrower policy from what the boxes recorded, and lets you leave out what the agents do not need.
+It then shows which recorded decisions the draft would change, with the policy engine of Box itself. Nothing reaches a box
+until you publish. Both functions need the Go hub, and also exist as command-line tools.
 See [Draft and test a policy change](docs/policy-changes.md).
+
+![The draft in the editor, and beside it the recorded calls that it would deny](docs/images/policy-impact.webp)
 
 ## What the statuses mean
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,10 @@ import (
 	"strands-fleet/hub/internal/discovery"
 	"strands-fleet/hub/internal/files"
 	"strands-fleet/hub/internal/fleet"
+	"strands-fleet/hub/internal/server"
 )
+
+const readHeaderTimeout = 10 * time.Second
 
 type names []string
 
@@ -31,6 +35,7 @@ func (n *names) Set(value string) error {
 
 type config struct {
 	records, hub, baseline, out string
+	serve, simulator            string
 	boxes, leaveOut             names
 }
 
@@ -44,6 +49,8 @@ func main() {
 	flag.StringVar(&c.out, "out", "", "`directory` for baseline.dw, candidate.dw, report.json and cases.jsonl")
 	flag.Var(&c.boxes, "box", "`name` of a box to read; repeat it for more, or omit it for all boxes")
 	flag.Var(&c.leaveOut, "leave-out", "`host` to leave out of the candidate; repeat it for more")
+	flag.StringVar(&c.serve, "serve", "", "listen `address` for the draft and impact routes, for a -hub without them")
+	flag.StringVar(&c.simulator, "simulator", "", "`program` that compares two policies, for -serve")
 	flag.Parse()
 	if err := run(c, os.Stdout); err != nil {
 		log.Fatal(err)
@@ -51,6 +58,17 @@ func main() {
 }
 
 func run(c config, w io.Writer) error {
+	if c.serve != "" {
+		if c.hub == "" {
+			return errors.New("-serve needs -hub")
+		}
+		evidence := func() (discovery.Evidence, error) { return discovery.ReadHub(c.hub) }
+		fmt.Fprintf(w, "drafts and impact for %s on http://%s\n", c.hub, c.serve)
+		s := http.Server{
+			Addr: c.serve, Handler: server.Advice(evidence, c.simulator), ReadHeaderTimeout: readHeaderTimeout,
+		}
+		return s.ListenAndServe()
+	}
 	evidence, err := read(c)
 	if err != nil {
 		return err
@@ -58,7 +76,7 @@ func run(c config, w io.Writer) error {
 	if evidence, err = evidence.Of(c.boxes); err != nil {
 		return err
 	}
-	baseline := evidence.Policy
+	baseline := evidence.Revision.Text
 	if c.baseline != "" {
 		content, err := os.ReadFile(c.baseline)
 		if err != nil {

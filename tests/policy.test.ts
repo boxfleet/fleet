@@ -188,6 +188,42 @@ describe("parsing", () => {
   })
 })
 
+describe("the rules of a draft from recorded use", () => {
+  const limits = (hosts: string) =>
+    `${BASE}
+@id("observed_connections")
+forbid (principal, action == Box::Action::"net:connect", resource)
+unless {
+  (context.input.host == "api.openai.com" && context.input.port == 443) ||
+  (context.input.host == "pypi.org" && context.input.port == 8443)
+};
+@id("observed_requests")
+forbid (principal, action == Box::Action::"http:request", resource)
+unless {
+  ${hosts}
+};`
+  const rules = parsePolicy(
+    limits(`(context.input.host == "api.openai.com" && context.input.port == 443 && context.input.method == "POST") ||
+  (context.input.host == "pypi.org" && context.input.port == 8443 && context.input.method == "GET") ||
+  (context.input.host == "pypi.org" && context.input.port == 8443 && context.input.method == "HEAD")`)
+  )
+
+  it("has a sentence for each rule", () => {
+    expect(rules.slice(-2).map(sentenceOf)).toEqual([
+      "Agents cannot connect to any host, except api.openai.com and pypi.org:8443.",
+      "Agents cannot send requests to any host, except api.openai.com (POST) and pypi.org:8443 (GET, HEAD).",
+    ])
+  })
+
+  it("leaves a host open that takes only POST, and closes the others", () => {
+    expect(
+      ["api.openai.com", "pypi.org", "github.com"].map(
+        (host) => reachOf(rules, host).reach
+      )
+    ).toEqual(["allowed", "blocked", "blocked"])
+  })
+})
+
 describe("a block of a program", () => {
   const tool = "/opt/tools/direct-client"
 

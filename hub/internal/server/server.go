@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"strands-fleet/hub/internal/discovery"
 	"strands-fleet/hub/internal/fleet"
 	"strands-fleet/hub/internal/policy"
 )
@@ -27,11 +28,14 @@ type Options struct {
 	ReadOnly bool
 	// UI holds the built web app, or is nil in a hub without one.
 	UI fs.FS
+	// Simulator is a program that compares two policies, or empty in a hub without one.
+	Simulator string
 }
 
 type Hub struct {
 	source  policy.Source
 	options Options
+	advisor *advisor
 
 	// mu guards the fleet and the streams together, so that a new stream misses nothing between its
 	// snapshot and its first delta. Never call source under mu: source calls back into the hub.
@@ -47,6 +51,7 @@ func New(state *fleet.Fleet, source policy.Source, options Options) *Hub {
 		fleet:   state,
 		streams: map[*stream]struct{}{},
 	}
+	hub.advisor = newAdvisor(hub.evidence, options.Simulator)
 	source.Follow(func(revision policy.Revision) {
 		hub.mu.Lock()
 		defer hub.mu.Unlock()
@@ -77,6 +82,15 @@ func (h *Hub) Status() fleet.Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.fleet.Status()
+}
+
+func (h *Hub) evidence() (discovery.Evidence, error) {
+	revision := h.source.Current()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return discovery.Evidence{
+		Decisions: h.fleet.Recorded(), Findings: h.fleet.Snapshot().Findings, Revision: revision,
+	}, nil
 }
 
 // Telemetry serves only /v1/*, so that a box can reach it without reaching the policy API.

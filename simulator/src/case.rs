@@ -114,21 +114,27 @@ impl Case {
 }
 
 pub fn read(text: &str) -> Result<Vec<Case>, String> {
-    let mut ids = BTreeSet::new();
     let mut cases = Vec::new();
     for (index, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
-        let at = |problem: String| format!("case line {}: {problem}", index + 1);
-        let case: Case = serde_json::from_str(line).map_err(|error| at(error.to_string()))?;
+        cases.push(serde_json::from_str(line).map_err(|error| format!("case line {}: {error}", index + 1))?);
+    }
+    check(&cases)?;
+    Ok(cases)
+}
+
+pub fn check(cases: &[Case]) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    for case in cases {
+        let at = |problem: String| format!("case {:?}: {problem}", case.case_id);
         if case.input.host.is_empty() || case.input.host != case.input.host.to_lowercase() {
             return Err(at(format!("{:?} is not a host as Box spells it", case.input.host)));
         }
-        if !ids.insert(case.case_id.clone()) {
-            return Err(at(format!("{:?} is the ID of an earlier case", case.case_id)));
+        if !ids.insert(&case.case_id) {
+            return Err(at("an earlier case has this ID".to_string()));
         }
-        cases.push(case);
     }
     if cases.is_empty() {
         return Err("there are no cases".to_string());
     }
-    Ok(cases)
+    Ok(())
 }

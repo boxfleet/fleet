@@ -39,6 +39,7 @@ type config struct {
 	data       string
 	basePolicy string
 	readOnly   bool
+	simulator  string
 }
 
 func main() {
@@ -77,6 +78,8 @@ func parseConfig(args []string, env func(string) string) (config, error) {
 		"Dogwood `file` for the first revision, instead of the built-in one (HUB_BASE_POLICY)")
 	flags.BoolVar(&c.readOnly, "read-only", readOnly,
 		"refuse policy changes (HUB_READ_ONLY)")
+	flags.StringVar(&c.simulator, "simulator", env("HUB_SIMULATOR"),
+		"`program` that compares two policies on recorded decisions (HUB_SIMULATOR)")
 	return c, flags.Parse(args)
 }
 
@@ -103,7 +106,7 @@ func run(parent context.Context, c config) error {
 	}
 	state := fleet.New(fleet.Now)
 	state.Restore(saved.Load())
-	hub := server.New(state, source, server.Options{ReadOnly: c.readOnly, UI: files})
+	hub := server.New(state, source, server.Options{ReadOnly: c.readOnly, UI: files, Simulator: c.simulator})
 
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
