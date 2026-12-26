@@ -19,7 +19,7 @@ func addAddresses(texts []string) error {
 	slices.Sort(texts)
 	socket, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, 0)
 	if err != nil {
-		return err
+		return fmt.Errorf("open a socket: %w", err)
 	}
 	defer syscall.Close(socket)
 	for index, text := range slices.Compact(texts) {

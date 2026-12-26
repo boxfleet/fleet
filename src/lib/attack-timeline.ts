@@ -30,7 +30,7 @@ export interface Moment {
   fence: number
   prompt: number
   isHijacked: boolean
-  /** The place of the attack in the list. */
+  /** An index into the played attacks. */
   attack: number
   /** How many steps have a result. */
   told: number

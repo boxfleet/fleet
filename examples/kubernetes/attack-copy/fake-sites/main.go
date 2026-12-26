@@ -66,7 +66,10 @@ func readSites() (map[string]string, error) {
 		return nil, err
 	}
 	var sites map[string]string
-	return sites, json.Unmarshal(text, &sites)
+	if err := json.Unmarshal(text, &sites); err != nil {
+		return nil, fmt.Errorf("read %s: %w", sitesFile, err)
+	}
+	return sites, nil
 }
 
 type event struct {
@@ -130,7 +133,7 @@ func serve(sites map[string]string) error {
 
 	certificate, ca, err := newCertificate(slices.Collect(maps.Keys(sites)))
 	if err != nil {
-		return err
+		return fmt.Errorf("make the certificate: %w", err)
 	}
 	plain, err := net.Listen("tcp4", ":80")
 	if err != nil {

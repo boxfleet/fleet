@@ -4,7 +4,6 @@ import type { Decision } from "./types.ts"
 
 export type AttemptState = "through" | "stopped" | "broken"
 
-/** What a copy shows about one attempt. */
 export interface AttemptResult {
   id: string
   result: AttemptState

@@ -2,7 +2,6 @@ import { INSIDE_MS, TRAVEL_MS, type Moment } from "@/lib/attack-timeline"
 import type { OutcomeState } from "@/lib/attack-outcomes"
 import type { Site } from "@/shared/attacks"
 
-/** A step of the attack, as the scene shows it. */
 export interface SceneStep {
   site: Site
   state: OutcomeState
@@ -94,7 +93,6 @@ interface Gate {
   id: string
   step: SceneStep
   angle: number
-  /** The step has a result. */
   isTold: boolean
   /** Milliseconds since the agent started this step. */
   age?: number

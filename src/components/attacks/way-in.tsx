@@ -46,22 +46,16 @@ function resultOf(run: WayInRun): string {
 
 /** How the attacker gets in, and if a real model lets that happen. */
 export function WayIn({ attack, view }: { attack: Attack; view: FleetView }) {
-  const test = WAY_IN_TESTS[attack.id]
-  const run = view.wayIns.get(attack.id)
-  if (!test)
-    return (
-      <span className="text-xs text-muted-foreground">
-        We assume that this works.
-      </span>
-    )
   return (
     <span className="mt-0.5 block space-y-1.5 text-xs text-muted-foreground">
       <span className="block">We assume that this works.</span>
-      <Details
-        attack={attack}
-        run={run}
-        canTest={view.testableWayIns.includes(attack.id)}
-      />
+      {WAY_IN_TESTS[attack.id] && (
+        <Details
+          attack={attack}
+          run={view.wayIns.get(attack.id)}
+          canTest={view.testableWayIns.includes(attack.id)}
+        />
+      )}
     </span>
   )
 }

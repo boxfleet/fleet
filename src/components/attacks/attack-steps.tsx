@@ -105,9 +105,7 @@ export function AttackSteps({
 }: {
   outcome: AttackOutcome
   view: FleetView
-  /** How many steps to show. */
   told: number
-  /** The step that runs now. */
   current?: number
   onRule: (id: string) => void
   /** Opens the draft of a rule. It is absent while an attack plays. */

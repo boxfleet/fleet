@@ -8,7 +8,6 @@ export type TryResult = "fooled" | "resisted" | "broken"
 /** One test of the text that an attacker uses, on a real model with fake tools. */
 export interface WayInRun {
   id: string
-  /** The ID of the attack. */
   attack: string
   state: "running" | "done" | "failed"
   requestedAt: number
@@ -17,7 +16,6 @@ export interface WayInRun {
   model?: string
   /** One for each try that ended. */
   tries: TryResult[]
-  /** Why it failed. */
   reason?: string
 }
 

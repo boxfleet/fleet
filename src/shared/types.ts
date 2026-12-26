@@ -174,7 +174,6 @@ export interface CopyRun {
   stage?: CopyStage
   job?: string
   pod?: string
-  /** Why it failed. */
   reason?: string
   /** What the copy loaded. The results say nothing about a box that loaded something else. */
   policy?: Pick<Revision, "fileName" | "digest"> & { enforcement: Enforcement }

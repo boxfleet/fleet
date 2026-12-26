@@ -2,8 +2,7 @@ import { Box as Cube } from "lucide-react"
 import { useReducedMotion } from "motion/react"
 import { useEffect, useRef, type ReactNode } from "react"
 
-import type { Playback } from "@/lib/attack-timeline"
-import type { Moment } from "@/lib/attack-timeline"
+import type { Moment, Playback } from "@/lib/attack-timeline"
 import { cn } from "@/lib/utils"
 import type { Attack } from "@/shared/attacks"
 import { drawScene, type SceneStep } from "./draw-scene"
@@ -57,7 +56,6 @@ function placeLabels(
   }
 }
 
-/** The scene, and the labels that follow it. */
 export function AttackStage({
   agent,
   agentNote,

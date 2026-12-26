@@ -54,7 +54,6 @@ export function AttacksView({
 }: {
   view: FleetView
   boxes: FleetBox[]
-  /** The name of the selected agent. */
   agent: string | undefined
   onAgent: (name: string) => void
   onRule: (id: string) => void
@@ -625,7 +624,6 @@ function Verdict({
   )
 }
 
-/** What the scene shows now, in words. */
 function Tell({
   moment,
   agent,

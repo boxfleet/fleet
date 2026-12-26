@@ -133,27 +133,6 @@ function profileIn(value: unknown): BoxProfile {
   }
 }
 
-const WAY_IN_STATES: WayInReport["state"][] = ["running", "done", "failed"]
-const TRY_RESULTS: TryResult[] = ["fooled", "resisted", "broken"]
-
-function wayInReportIn(body: Record<string, unknown>): WayInReport {
-  const { tries, model, reason } = body
-  const state = WAY_IN_STATES.find((known) => known === body.state)
-  if (
-    !state ||
-    !Array.isArray(tries) ||
-    tries.length > WAY_IN_TRIES ||
-    !tries.every((found) => TRY_RESULTS.includes(found))
-  )
-    throw new HttpError(400, "A way-in test needs `state` and `tries`.")
-  return {
-    state,
-    tries,
-    ...(typeof model === "string" && { model: model.slice(0, 100) }),
-    ...(typeof reason === "string" && { reason: reason.slice(0, 500) }),
-  }
-}
-
 const COPY_STATES: CopyReport["state"][] = ["running", "done", "failed"]
 const ATTEMPT_STATES: AttemptState[] = ["through", "stopped", "broken"]
 
@@ -219,6 +198,27 @@ function copyReportIn(body: Record<string, unknown>): CopyReport {
     stage: undefined,
     policy: copyPolicyIn(body.policy),
     results: results.map(resultIn),
+  }
+}
+
+const WAY_IN_STATES: WayInReport["state"][] = ["running", "done", "failed"]
+const TRY_RESULTS: TryResult[] = ["fooled", "resisted", "broken"]
+
+function wayInReportIn(body: Record<string, unknown>): WayInReport {
+  const { tries, model, reason } = body
+  const state = oneOf(WAY_IN_STATES, body.state)
+  if (
+    !state ||
+    !Array.isArray(tries) ||
+    tries.length > WAY_IN_TRIES ||
+    !tries.every((found) => TRY_RESULTS.includes(found))
+  )
+    throw new HttpError(400, "A way-in test needs `state` and `tries`.")
+  return {
+    state,
+    tries,
+    model: shortText(model),
+    reason: shortText(reason),
   }
 }
 

@@ -5,7 +5,6 @@ import type { FleetView } from "@/lib/fleet-store"
 import { AttackLogo } from "./attack-logo"
 import { OutcomeChip } from "./outcome-chip"
 
-/** The attacks and one box, for the details of that box. */
 export function BoxAttackList({
   view,
   box,
