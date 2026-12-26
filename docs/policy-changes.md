@@ -1,7 +1,8 @@
 # Draft and test a policy change
 
-The **Policy** tab and two command-line tools help you to change a policy with evidence. Nothing reaches a box until you
-publish the change yourself.
+The **Test a policy** tab answers one question: what would a new policy break? It takes the calls that your agents
+already made, and lets the new policy decide each of them again. No call is sent, and nothing reaches a box until you
+publish the change yourself. Two command-line tools do the same work without the UI.
 
 ## In the UI
 
@@ -13,15 +14,28 @@ publish the change yourself.
    HUB_SIMULATOR="$PWD/simulator/run.sh" hub/bin/hub
    ```
 
-2. In the **Policy** tab, click **Draft from recorded use**. Clear each destination that the agents do not need.
-3. Click **Create the draft**. The draft opens in the editor, where you can change it.
-4. Click **Test the draft**. The panel shows which recorded decisions the draft would change, and which stay unknown.
-5. Click **Publish to all boxes** when you agree with the result.
+2. Open **Test a policy**. The replay starts with a policy that allows only the apps in use.
+3. Switch off an app that the agents do not need. The calls play again, and each one that would stop breaks at the policy.
+4. Read the result: which agents lose an app, which unused hosts the policy closes, and which calls are not certain.
+5. Click **Use this policy**. It opens in the editor of the **Policy** tab, where you can change it.
+6. Click **Publish to all boxes** when you agree with the result.
 
-![The draft in the editor, and beside it the recorded calls that it would deny](images/policy-impact.webp)
+![Recorded calls fly from the agents through the new policy, which stops the calls to Dropbox](images/policy-replay.webp)
 
-You can also click **Edit** and test a change that you write yourself. The test includes the hosts that you blocked or
-allowed from the map. The UI covers all boxes of the hub, because they share one policy. For one box, use `discover -box`.
+To test a change that you write yourself, click **Edit** in the **Policy** tab, and then **Test on real calls**. The test
+includes the hosts that you blocked or allowed from the map. It covers all boxes of the hub, because they share one
+policy. For one box, use `discover -box`.
+
+| Colour | A call that |
+| --- | --- |
+| Cream | worked, and still works |
+| Red | worked, and the new policy stops it |
+| Green in the timeline | was denied, and the new policy allows it |
+| Amber | the replay is not certain about |
+| Grey | the policy denied before, and still denies |
+
+Box decides an HTTP call twice: for its connection and for its request. The replay shows both as one call. The
+command-line tool counts each decision, so its numbers are higher. A long pause between calls plays shorter.
 
 A simulator is a program on the computer of the hub, so the container image of the hub does not have one. For a hub in a
 cluster, or an earlier hub, forward its control port and serve both functions from your computer:

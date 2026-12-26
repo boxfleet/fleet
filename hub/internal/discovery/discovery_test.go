@@ -219,3 +219,23 @@ func TestExplainsAFileThatIsNotTelemetry(t *testing.T) {
 	_, err := discovery.ReadRecords(bytes.NewBufferString("{\"resourceMetrics\":[]}\n{\"other\":1}\n"))
 	assert.EqualError(t, err, "line 2: not an OTLP request")
 }
+
+func TestACallIsAConnectionAndItsRequest(t *testing.T) {
+	recorded := decisions(t,
+		connection(nil),
+		boxtest.Request(nil),
+		connection(map[string]any{"server.address": "npmjs.org", "strands.box.policy.resource": "npmjs.org:443",
+			"strands.box.policy.verdict": "deny"}),
+		boxtest.Request(nil),
+	)
+
+	cases, calls := discovery.Calls(recorded)
+
+	require.Len(t, cases, 3)
+	at := recorded[0].At
+	assert.ElementsMatch(t, []discovery.Call{
+		{At: at, BoxName: "web-checkout", CaseIDs: []string{"recorded-0001", "recorded-0002"}},
+		{At: at, BoxName: "web-checkout", CaseIDs: []string{"recorded-0003"}},
+		{At: at, BoxName: "web-checkout", CaseIDs: []string{"recorded-0002"}},
+	}, calls, "the denied connection and the second request are calls of their own")
+}

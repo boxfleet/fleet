@@ -43,7 +43,7 @@ func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
 		return h.startAttack(w, r)
 	case "POST /api/policy":
 		return h.changePolicy(w, r, replaceBase)
-	case "POST " + draftPath, "POST " + impactPath:
+	case "POST " + draftPath, "POST " + replayPath:
 		return h.advisor.serve(w, r)
 	}
 	if h.options.UI != nil && !strings.HasPrefix(r.URL.Path, "/api/") {

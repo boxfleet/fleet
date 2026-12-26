@@ -113,14 +113,15 @@ give the hub a name, a group and an agent type. `POST /api/profiles` does the sa
 
 Point the box's policy at the current `.dw` file in `data/`. A box loads a new policy the next time it starts.
 
-## Draft and test a policy change
+## Test a policy before you publish it
 
-The Policy tab drafts a narrower policy from what the boxes recorded, and lets you leave out what the agents do not need.
-It then shows which recorded decisions the draft would change, with the policy engine of Box itself. Nothing reaches a box
-until you publish. Both functions need the Go hub, and also exist as command-line tools.
-See [Draft and test a policy change](docs/policy-changes.md).
+What would a new policy break? **Test a policy** takes the calls that your agents already made, and lets the new policy
+decide each of them again. Switch an app off, and see which agents lose it. No call is sent, and no box changes until
+you publish. The verdicts come from the policy engine of Box itself.
 
-![The draft in the editor, and beside it the recorded calls that it would deny](docs/images/policy-impact.webp)
+This needs the Go hub. See [Draft and test a policy change](docs/policy-changes.md).
+
+![Recorded calls fly from the agents through the new policy, which stops the calls to Dropbox](docs/images/policy-replay.webp)
 
 ## What the statuses mean
 

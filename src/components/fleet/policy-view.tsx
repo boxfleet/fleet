@@ -1,4 +1,4 @@
-import { ArrowRight, CircleCheck, CircleX } from "lucide-react"
+import { ArrowRight, CircleCheck, CircleX, FlaskConical } from "lucide-react"
 import { useDeferredValue, useMemo, useState } from "react"
 import { toast } from "sonner"
 
@@ -13,8 +13,6 @@ import { compare } from "@/shared/policy-reading"
 import { renderPolicy } from "@/shared/policy"
 import { CoverageMark, PathMark, PredictedBadge } from "./marks"
 import { PolicyCode, PolicyEditor } from "./policy-code"
-import { DraftFromUse } from "./policy-draft"
-import { PolicyImpact } from "./policy-impact"
 import { PolicySummary, reachLabel } from "./policy-summary"
 
 type Read = { rules: Rule[] } | { error: string }
@@ -32,18 +30,22 @@ export function PolicyView({
   boxes,
   rule,
   onRule,
+  draft,
+  onDraft,
+  onTest,
 }: {
   view: FleetView
   boxes: FleetBox[]
   /** The rule to show in the source. */
   rule: string | undefined
   onRule: (rule: string | undefined) => void
+  draft: string | undefined
+  onDraft: (draft: string | undefined) => void
+  onTest: () => void
 }) {
   const [selectedRev, setSelectedRev] = useState<number>()
-  const [draft, setDraft] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState(false)
-  const [choosing, setChoosing] = useState(false)
   const current = view.revisions.at(-1)
   const shown = view.revisions.find(({ rev }) => rev === selectedRev) ?? current
   const text = shown?.text ?? ""
@@ -61,7 +63,7 @@ export function PolicyView({
     try {
       const revision = await publishPolicy(draft!, "Edit policy")
       toast(`Policy r${revision.rev} published.`)
-      setDraft(undefined)
+      onDraft(undefined)
       setSelectedRev(undefined)
     } catch (error) {
       toast.error((error as Error).message)
@@ -71,14 +73,7 @@ export function PolicyView({
   }
 
   return (
-    <div
-      className={cn(
-        "grid min-h-0 flex-1 gap-6 overflow-auto px-4 py-4 sm:px-6 lg:overflow-hidden",
-        draft === undefined
-          ? "lg:grid-cols-[200px_minmax(0,1fr)_240px]"
-          : "lg:grid-cols-[200px_minmax(0,1fr)_340px]"
-      )}
-    >
+    <div className="grid min-h-0 flex-1 gap-6 overflow-auto px-4 py-4 sm:px-6 lg:grid-cols-[200px_minmax(0,1fr)_240px] lg:overflow-hidden">
       <section aria-label="Revisions" className="lg:overflow-auto">
         <h2 className="mb-2 text-sm font-medium">Revisions</h2>
         <ul className="space-y-1">
@@ -87,7 +82,7 @@ export function PolicyView({
               <button
                 type="button"
                 aria-pressed={revision.rev === shown.rev}
-                disabled={draft !== undefined || choosing}
+                disabled={draft !== undefined}
                 onClick={() => {
                   setSelectedRev(revision.rev)
                   onRule(undefined)
@@ -116,123 +111,106 @@ export function PolicyView({
         aria-label="Policy"
         className="flex min-h-0 min-w-0 flex-col gap-3"
       >
-        {choosing ? (
-          <DraftFromUse
-            view={view}
-            onClose={() => setChoosing(false)}
-            onUse={(base) => {
-              setDraft(base)
-              setChoosing(false)
-            }}
-          />
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-3">
-              {draft === undefined && (
-                <ToggleGroup
-                  aria-label="Show"
-                  variant="outline"
-                  spacing={0}
-                  value={[showsSource ? "source" : "summary"]}
-                  onValueChange={([value]) => {
-                    if (!value) return
-                    setSource(value === "source")
-                    onRule(undefined)
-                  }}
-                >
-                  <ToggleGroupItem value="summary" disabled={"error" in policy}>
-                    Summary
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="source">Source</ToggleGroupItem>
-                </ToggleGroup>
-              )}
-              <h2 className="font-mono text-xs text-muted-foreground">
-                {draft === undefined
-                  ? shown.fileName
-                  : "Draft of the base policy"}
-              </h2>
-              <span className="ml-auto flex gap-2">
-                {draft === undefined ? (
-                  <>
-                    {shown.rev === current.rev && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => setChoosing(true)}
-                      >
-                        Draft from recorded use
-                      </Button>
-                    )}
-                    <Button
-                      variant="secondary"
-                      onClick={() => setDraft(shown.base)}
-                    >
-                      {shown.rev === current.rev
-                        ? "Edit"
-                        : `Start from r${shown.rev}`}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="ghost" onClick={() => setDraft(undefined)}>
-                      Discard
-                    </Button>
-                    <Button onClick={publish} disabled={busy || !draft.trim()}>
-                      Publish to all boxes
-                    </Button>
-                  </>
-                )}
-              </span>
-            </div>
-            {draft !== undefined ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {draft === undefined && (
+            <ToggleGroup
+              aria-label="Show"
+              variant="outline"
+              spacing={0}
+              value={[showsSource ? "source" : "summary"]}
+              onValueChange={([value]) => {
+                if (!value) return
+                setSource(value === "source")
+                onRule(undefined)
+              }}
+            >
+              <ToggleGroupItem value="summary" disabled={"error" in policy}>
+                Summary
+              </ToggleGroupItem>
+              <ToggleGroupItem value="source">Source</ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          <h2 className="font-mono text-xs text-muted-foreground">
+            {draft === undefined ? shown.fileName : "Draft of the base policy"}
+          </h2>
+          <span className="ml-auto flex gap-2">
+            {draft === undefined ? (
               <>
-                <PolicyEditor value={draft} onChange={setDraft} />
-                <DraftCheck draft={draft} current={current} />
-              </>
-            ) : showsSource ? (
-              <>
-                {"error" in policy && (
-                  <p className="text-sm text-stop">
-                    This page cannot read the policy: {policy.error}
-                  </p>
+                {shown.rev === current.rev && (
+                  <Button onClick={onTest}>
+                    <FlaskConical aria-hidden /> Test a new policy
+                  </Button>
                 )}
-                <PolicyCode text={shown.text} focus={focus} />
+                <Button variant="secondary" onClick={() => onDraft(shown.base)}>
+                  {shown.rev === current.rev
+                    ? "Edit"
+                    : `Start from r${shown.rev}`}
+                </Button>
               </>
             ) : (
-              "rules" in policy && (
-                <PolicySummary
-                  rules={policy.rules}
-                  hits={view.ruleHits}
-                  onRule={onRule}
-                />
-              )
+              <>
+                <Button variant="ghost" onClick={() => onDraft(undefined)}>
+                  Discard
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={onTest}
+                  disabled={!draft.trim() || draft === current.base}
+                  title={
+                    draft === current.base ? "Change a rule first" : undefined
+                  }
+                >
+                  <FlaskConical aria-hidden /> Test on real calls
+                </Button>
+                <Button onClick={publish} disabled={busy || !draft.trim()}>
+                  Publish to all boxes
+                </Button>
+              </>
             )}
+          </span>
+        </div>
+        {draft !== undefined ? (
+          <>
+            <PolicyEditor value={draft} onChange={onDraft} />
+            <DraftCheck draft={draft} current={current} />
           </>
+        ) : showsSource ? (
+          <>
+            {"error" in policy && (
+              <p className="text-sm text-stop">
+                This page cannot read the policy: {policy.error}
+              </p>
+            )}
+            <PolicyCode text={shown.text} focus={focus} />
+          </>
+        ) : (
+          "rules" in policy && (
+            <PolicySummary
+              rules={policy.rules}
+              hits={view.ruleHits}
+              onRule={onRule}
+            />
+          )
         )}
       </section>
 
-      {draft !== undefined ? (
-        <PolicyImpact view={view} draft={draft} />
-      ) : (
-        <section aria-label="Rollout" className="lg:overflow-auto">
-          <h2 className="mb-2 text-sm font-medium">
-            Rollout of r{current.rev}
-          </h2>
-          <ul className="divide-y rounded-lg border">
-            {live.map((box) => (
-              <li
-                key={box.run.runId}
-                className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-              >
-                <span className="truncate">{box.name}</span>
-                <CoverageMark
-                  coverage={box.coverage}
-                  className="text-xs text-muted-foreground"
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <section aria-label="Rollout" className="lg:overflow-auto">
+        <h2 className="mb-2 text-sm font-medium">Rollout of r{current.rev}</h2>
+        <ul className="divide-y rounded-lg border">
+          {live.map((box) => (
+            <li
+              key={box.run.runId}
+              className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+            >
+              <span className="truncate">{box.name}</span>
+              <CoverageMark
+                coverage={box.coverage}
+                className="text-xs text-muted-foreground"
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   )
 }

@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,20 +77,37 @@ func TestDraftsFromWhatTheBoxesRecorded(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, unknown.status)
 }
 
-func TestTestsAWholePolicyOnTheRecordedDecisions(t *testing.T) {
-	program, input := simulator(t, `{"boxVersion":"0.4.1","totals":{"decisions":4,"newlyDenied":3},"cases":[
-		{"caseId":"a","change":"still_permitted","count":9},{"caseId":"b","change":"newly_denied","count":1},
-		{"caseId":"c","change":"unknown","count":2},{"caseId":"d","change":"still_denied","count":1}]}`, "", "0")
+func TestReplaysWholeCallsWithTheNewPolicy(t *testing.T) {
+	program, input := simulator(t, `{"boxVersion":"0.4.1","cases":[
+		{"caseId":"recorded-0001","input":{"host":"github.com","port":443},"observed":{"verdict":"permit"},
+			"change":"newly_denied","candidate":{"rules":["observed_connections"]}},
+		{"caseId":"recorded-0002","input":{"host":"github.com","port":443,"method":"GET","path":"/a"},
+			"observed":{"verdict":"permit"},"change":"unknown","unknownBecause":"the candidate reads the body"},
+		{"caseId":"recorded-0003","input":{"host":"npmjs.org","port":443,"method":"PUT","path":"/a"},
+			"observed":{"verdict":"deny"},"change":"still_denied"}]}`, "", "0")
 	r := start(t, server.Options{Simulator: program})
-	r.record(boxtest.Request(nil))
+	r.record(
+		boxtest.Request(map[string]any{"strands.box.policy.action": "net:connect", "http.request.method": nil,
+			"strands.box.policy.resource": "github.com:443"}),
+		boxtest.Request(map[string]any{"strands.box.request.id": "2", "strands.box.policy.resource": "github.com:443/a"}),
+		boxtest.Request(map[string]any{"strands.box.request.id": "3", "strands.box.policy.resource": "npmjs.org:443/a",
+			"server.address": "npmjs.org", "http.request.method": "PUT", "strands.box.policy.verdict": "deny"}),
+	)
 	require.Equal(t, http.StatusCreated, r.post("/api/block", `{"hosts":["slack.com"]}`).status)
 
-	impact := r.post("/api/change/impact", encoded(t, map[string]string{"text": "// draft\n"}))
+	replay := r.post("/api/change/replay", encoded(t, map[string]string{"text": "// draft\n"}))
 
-	require.Equal(t, http.StatusOK, impact.status, impact.body)
-	assert.JSONEq(t, `{"boxVersion":"0.4.1","rev":2,"totals":{"decisions":4,"newlyDenied":3},"unknownBecause":null,
-		"cases":[{"caseId":"c","change":"unknown","count":2},{"caseId":"b","change":"newly_denied","count":1}],
-		"omitted":0}`, impact.body)
+	require.Equal(t, http.StatusOK, replay.status, replay.body)
+	var got struct {
+		Calls [][3]int64 `json:"calls"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(replay.body), &got))
+	require.Len(t, got.Calls, 2, "a connection and its request are one call")
+	assert.JSONEq(t, fmt.Sprintf(`{"boxVersion":"0.4.1","rev":2,"boxes":["web-checkout"],"kinds":[
+		{"host":"github.com","port":443,"method":"GET","path":"/a","before":"permit","after":"deny",
+			"rule":"observed_connections"},
+		{"host":"npmjs.org","port":443,"method":"PUT","path":"/a","before":"deny","after":"deny"}],
+		"calls":[[%d,0,0],[%d,0,1]]}`, got.Calls[0][0], got.Calls[1][0]), replay.body)
 	content, err := os.ReadFile(input)
 	require.NoError(t, err)
 	var job struct{ Baseline, Candidate string }
@@ -122,7 +140,7 @@ func TestExplainsWhyAPolicyIsNotTested(t *testing.T) {
 			if test.recorded {
 				r.record(boxtest.Request(nil))
 			}
-			got := r.post("/api/change/impact", test.body)
+			got := r.post("/api/change/replay", test.body)
 			assert.Equal(t, test.status, got.status)
 			assert.JSONEq(t, encoded(t, map[string]string{"error": test.message}), got.body)
 		})

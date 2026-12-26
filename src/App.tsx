@@ -1,4 +1,4 @@
-import { Box, Map as MapIcon } from "lucide-react"
+import { Box, FlaskConical, Map as MapIcon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
@@ -16,7 +16,9 @@ import { PathsView } from "@/components/fleet/paths-view"
 import { PolicyView } from "@/components/fleet/policy-view"
 import { SceneBoundary } from "@/components/fleet/scene-boundary"
 import { StoryBar, StoryCaption, StoryPanel } from "@/components/fleet/story"
+import { ReplayView } from "@/components/replay/replay-view"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
@@ -46,6 +48,7 @@ export default function App() {
   const [preview, setPreview] = useState<string>()
   const [rule, setRule] = useState<string>()
   const [isCameraFree, setCameraFree] = useState(false)
+  const [draft, setDraft] = useState<string>()
   const { story, player, play, end } = useStory(toast.error)
 
   const boxes = useMemo(() => boxesOf(view), [view])
@@ -169,7 +172,7 @@ export default function App() {
     >
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-3 sm:px-6">
         <h1 className="text-lg font-semibold wide">Strands Fleet</h1>
-        <TabsList>
+        <TabsList className="max-w-full [scrollbar-width:none] justify-start overflow-x-auto">
           <TabsTrigger value="live">Live</TabsTrigger>
           <TabsTrigger value="blocked">
             Blocked
@@ -193,6 +196,9 @@ export default function App() {
           <TabsTrigger value="paths">Attack paths</TabsTrigger>
           <TabsTrigger value="fleet">Fleet</TabsTrigger>
           <TabsTrigger value="policy">Policy</TabsTrigger>
+          <TabsTrigger value="test">
+            <FlaskConical aria-hidden /> Test a policy
+          </TabsTrigger>
         </TabsList>
         {simulated > 0 && (
           <Badge variant="outline">
@@ -242,6 +248,9 @@ export default function App() {
                     : `${calls.toLocaleString()} calls, ${denied.toLocaleString()} denied`}{" "}
                   in {TREND_MINUTES} min
                 </p>
+                <Button variant="outline" onClick={() => go({ tab: "test" })}>
+                  <FlaskConical aria-hidden /> Test a policy
+                </Button>
                 <AttackMenu boxes={live} onPick={attack} />
                 {viewToggle}
               </FilterBar>
@@ -352,6 +361,28 @@ export default function App() {
               boxes={boxes}
               rule={rule}
               onRule={setRule}
+              draft={draft}
+              onDraft={setDraft}
+              onTest={() => go({ tab: "test" })}
+            />
+          </TabsContent>
+          <TabsContent value="test" className="flex min-h-0 flex-1 flex-col">
+            <ReplayView
+              view={view}
+              boxes={boxes}
+              draft={draft}
+              scene={scene}
+              onScene={(scene) => go({ scene })}
+              onUse={(base) => {
+                setDraft(base)
+                go({ tab: "policy" })
+              }}
+              onEdit={() => {
+                setDraft((known) => known ?? desiredOf(view)?.base)
+                go({ tab: "policy" })
+              }}
+              onBox={openBox}
+              onApp={openApp}
             />
           </TabsContent>
         </>

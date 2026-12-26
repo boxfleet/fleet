@@ -2,33 +2,30 @@ package server
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os/exec"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"strands-fleet/hub/internal/discovery"
+	"strands-fleet/hub/internal/fleet"
 	"strands-fleet/hub/internal/policy"
 )
 
 const (
 	draftPath  = "/api/change/draft"
-	impactPath = "/api/change/impact"
+	replayPath = "/api/change/replay"
 
 	simulatorTimeout = time.Minute
 	simulatorGrace   = 5 * time.Second
 	// The simulator exits with this code when a person must correct the policy.
 	simulatorRefused = 2
 	simulatorName    = "box-policy-simulate: "
-
-	maxChangedCases = 500
 )
 
 // advisor drafts a policy from recorded decisions and tests one on them. It publishes nothing.
@@ -58,8 +55,8 @@ func (a *advisor) serve(w http.ResponseWriter, r *http.Request) error {
 	switch r.Method + " " + r.URL.Path {
 	case "POST " + draftPath:
 		return a.draft(w, r)
-	case "POST " + impactPath:
-		return a.impact(w, r)
+	case "POST " + replayPath:
+		return a.replay(w, r)
 	}
 	return errNotFound
 }
@@ -102,18 +99,49 @@ func (a *advisor) draft(w http.ResponseWriter, r *http.Request) error {
 	return send(w, http.StatusOK, answer)
 }
 
-// impact is the simulator's report without the cases that do not change.
-type impact struct {
-	BoxVersion     string           `json:"boxVersion"`
-	Rev            int              `json:"rev"`
-	Totals         map[string]int   `json:"totals"`
-	UnknownBecause map[string]int   `json:"unknownBecause"`
-	Cases          []map[string]any `json:"cases"`
-	// Omitted counts the changed cases that are not in Cases.
-	Omitted int `json:"omitted"`
+// replay says what a new policy would have done with each recorded call.
+type replay struct {
+	BoxVersion string `json:"boxVersion"`
+	// Rev is the revision that the new policy replaces.
+	Rev   int      `json:"rev"`
+	Boxes []string `json:"boxes"`
+	Kinds []kind   `json:"kinds"`
+	// Calls holds a time, an index in Boxes and an index in Kinds for each call, because a hub can
+	// have thousands of them.
+	Calls [][3]int64 `json:"calls"`
 }
 
-func (a *advisor) impact(w http.ResponseWriter, r *http.Request) error {
+// kind describes the calls that are the same apart from their time and box.
+type kind struct {
+	Host   string `json:"host"`
+	Port   int64  `json:"port"`
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
+	// Before is what Box decided, and After what the new policy decides: permit, deny or unknown.
+	Before string `json:"before"`
+	After  string `json:"after"`
+	// Rule stops the call. It is empty when no rule permits the call.
+	Rule string `json:"rule,omitempty"`
+	// Unsure says why After is unknown.
+	Unsure string `json:"unsure,omitempty"`
+}
+
+// report is the part of the simulator's report that a replay needs.
+type report struct {
+	BoxVersion string `json:"boxVersion"`
+	Cases      []struct {
+		ID        string             `json:"caseId"`
+		Input     discovery.Input    `json:"input"`
+		Observed  discovery.Observed `json:"observed"`
+		Change    string             `json:"change"`
+		Candidate struct {
+			Rules []string `json:"rules"`
+		} `json:"candidate"`
+		UnknownBecause string `json:"unknownBecause"`
+	} `json:"cases"`
+}
+
+func (a *advisor) replay(w http.ResponseWriter, r *http.Request) error {
 	const usage = "Send `text`, the base policy, up to 256 KiB."
 	if a.simulator == "" {
 		return &httpError{http.StatusNotImplemented, "This hub has no simulator. Start it with HUB_SIMULATOR."}
@@ -138,24 +166,25 @@ func (a *advisor) impact(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	cases := discovery.Cases(evidence.Decisions)
+	cases, calls := discovery.Calls(evidence.Decisions)
 	if len(cases) == 0 {
 		return &httpError{http.StatusConflict, "No box has recorded a connection or a request yet."}
 	}
-	report, err := a.simulate(r.Context(), map[string]any{
+	result, err := a.simulate(r.Context(), map[string]any{
 		"baseline": current.Text, "candidate": draft, "cases": cases,
 	})
 	if err != nil {
 		return err
 	}
-	report.Rev = current.Rev
-	return send(w, http.StatusOK, report)
+	answer := replayOf(result, calls)
+	answer.Rev = current.Rev
+	return send(w, http.StatusOK, answer)
 }
 
-func (a *advisor) simulate(ctx context.Context, job any) (impact, error) {
+func (a *advisor) simulate(ctx context.Context, job any) (report, error) {
 	input, err := json.Marshal(job)
 	if err != nil {
-		return impact{}, err
+		return report{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, simulatorTimeout)
 	defer cancel()
@@ -163,7 +192,7 @@ func (a *advisor) simulate(ctx context.Context, job any) (impact, error) {
 	case a.turn <- struct{}{}:
 		defer func() { <-a.turn }()
 	case <-ctx.Done():
-		return impact{}, &httpError{http.StatusServiceUnavailable, "The simulator is busy. Try again."}
+		return report{}, &httpError{http.StatusServiceUnavailable, "The simulator is busy. Try again."}
 	}
 
 	var output, problem bytes.Buffer
@@ -176,27 +205,66 @@ func (a *advisor) simulate(ctx context.Context, job any) (impact, error) {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == simulatorRefused {
 			message := strings.TrimPrefix(strings.TrimSpace(problem.String()), simulatorName)
-			return impact{}, &httpError{http.StatusUnprocessableEntity, message}
+			return report{}, &httpError{http.StatusUnprocessableEntity, message}
 		}
 		if ctx.Err() != nil {
-			return impact{}, &httpError{http.StatusGatewayTimeout, "The simulator took too long."}
+			return report{}, &httpError{http.StatusGatewayTimeout, "The simulator took too long."}
 		}
-		return impact{}, fmt.Errorf("simulator: %w: %s", err, strings.TrimSpace(problem.String()))
+		return report{}, fmt.Errorf("simulator: %w: %s", err, strings.TrimSpace(problem.String()))
 	}
-	var report impact
-	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
-		return impact{}, fmt.Errorf("the simulator's report: %w", err)
+	var result report
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		return report{}, fmt.Errorf("the simulator's report: %w", err)
 	}
-	report.keepChanges()
-	return report, nil
+	return result, nil
 }
 
-func (i *impact) keepChanges() {
-	i.Cases = slices.DeleteFunc(i.Cases, func(c map[string]any) bool {
-		return c["change"] == "still_permitted" || c["change"] == "still_denied"
-	})
-	count := func(c map[string]any) float64 { n, _ := c["count"].(float64); return n }
-	slices.SortStableFunc(i.Cases, func(a, b map[string]any) int { return cmp.Compare(count(b), count(a)) })
-	i.Omitted = max(0, len(i.Cases)-maxChangedCases)
-	i.Cases = i.Cases[:len(i.Cases)-i.Omitted]
+// replayOf joins the two decisions of a call. One denial stops it, whatever the other one says.
+func replayOf(result report, calls []discovery.Call) replay {
+	caseAt := map[string]int{}
+	for i, c := range result.Cases {
+		caseAt[c.ID] = i
+	}
+	answer := replay{BoxVersion: result.BoxVersion, Boxes: []string{}, Kinds: []kind{}, Calls: [][3]int64{}}
+	boxAt, kindAt := map[string]int{}, map[kind]int{}
+	for _, call := range calls {
+		found := kind{Before: "permit", After: "permit"}
+		for _, id := range call.CaseIDs {
+			i, ok := caseAt[id]
+			if !ok {
+				continue
+			}
+			c := result.Cases[i]
+			found.Host, found.Port, found.Method = c.Input.Host, c.Input.Port, c.Input.Method
+			if c.Input.Path != nil {
+				found.Path = *c.Input.Path
+			}
+			if c.Observed.Verdict == fleet.Deny {
+				found.Before = "deny"
+			}
+			switch {
+			case c.Change == "unknown" && found.After == "permit":
+				found.After, found.Unsure = "unknown", c.UnknownBecause
+			case strings.HasSuffix(c.Change, "_denied") && found.After != "deny":
+				found.After, found.Unsure, found.Rule = "deny", "", strings.Join(c.Candidate.Rules, ", ")
+			}
+		}
+		if found.Host == "" {
+			continue
+		}
+		answer.Calls = append(answer.Calls, [3]int64{
+			call.At, indexOf(boxAt, &answer.Boxes, call.BoxName), indexOf(kindAt, &answer.Kinds, found),
+		})
+	}
+	return answer
+}
+
+func indexOf[T comparable](known map[T]int, list *[]T, item T) int64 {
+	at, ok := known[item]
+	if !ok {
+		at = len(*list)
+		known[item] = at
+		*list = append(*list, item)
+	}
+	return int64(at)
 }

@@ -34,6 +34,12 @@ type Observed struct {
 
 // Cases groups the connection and request decisions that have the same input and result.
 func Cases(decisions []fleet.Decision) []Case {
+	cases, _ := group(decisions)
+	return cases
+}
+
+// group also returns the case ID of each decision ID.
+func group(decisions []fleet.Decision) ([]Case, map[string]string) {
 	type key struct {
 		action, host string
 		port         int64
@@ -44,6 +50,7 @@ func Cases(decisions []fleet.Decision) []Case {
 	}
 	cases := map[key]*Case{}
 	boxes := map[key]map[string]bool{}
+	members := map[key][]string{}
 	for _, d := range unique(decisions) {
 		if d.Action != connectAction && d.Action != requestAction {
 			continue
@@ -62,6 +69,7 @@ func Cases(decisions []fleet.Decision) []Case {
 		}
 		cases[k].Count++
 		boxes[k][d.BoxName] = true
+		members[k] = append(members[k], d.ID)
 	}
 	keys := make([]key, 0, len(cases))
 	for k := range cases {
@@ -73,12 +81,16 @@ func Cases(decisions []fleet.Decision) []Case {
 			cmp.Compare(a.rule, b.rule))
 	})
 	list := make([]Case, 0, len(keys))
+	caseOf := map[string]string{}
 	for i, k := range keys {
 		found := cases[k]
 		found.ID, found.Boxes = fmt.Sprintf("recorded-%04d", i+1), sorted(boxes[k])
 		list = append(list, *found)
+		for _, id := range members[k] {
+			caseOf[id] = found.ID
+		}
 	}
-	return list
+	return list, caseOf
 }
 
 // pathOf reads the path from the resource, which Box writes as "host:port/path" without a query.

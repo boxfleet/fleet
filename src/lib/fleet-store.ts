@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react"
 
-import type { Impact, PolicyDraft } from "@/shared/policy-change"
+import type { PolicyDraft, PolicyReplay } from "@/shared/policy-change"
 import { trim } from "@/shared/trim"
 import type {
   BoxProfile,
@@ -169,7 +169,7 @@ export function onDecisions(listener: (decisions: Decision[]) => void) {
 }
 
 const NO_ADVICE =
-  "This hub cannot draft or test a policy. Use the Go hub, or `discover -serve` beside it."
+  "This hub cannot replay calls. Use the Go hub, or run `discover -serve` beside this one."
 
 async function send<T = Revision>(
   path: string,
@@ -196,7 +196,7 @@ export const startAttack = (box: string) =>
   send<{ startedAt: number }>("/api/attack", { box })
 export const draftFromUse = (leaveOut: string[]) =>
   send<PolicyDraft>("/api/change/draft", { leaveOut }, NO_ADVICE)
-export const testPolicy = (text: string) =>
-  send<Impact>("/api/change/impact", { text }, NO_ADVICE)
+export const replayPolicy = (text: string) =>
+  send<PolicyReplay>("/api/change/replay", { text }, NO_ADVICE)
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })
