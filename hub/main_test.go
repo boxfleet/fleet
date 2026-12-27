@@ -41,6 +41,9 @@ func TestParseConfig(t *testing.T) {
 			assert.Equal(t, c.want, got)
 		})
 	}
-	_, err := parseConfig(nil, func(key string) string { return map[string]string{"HUB_READ_ONLY": "maybe"}[key] })
+	named, err := parseConfig(nil, func(key string) string { return map[string]string{"HUB_BOX_POLICY": "fleet"}[key] })
+	require.NoError(t, err)
+	assert.Equal(t, "fleet", named.boxPolicy)
+	_, err = parseConfig(nil, func(key string) string { return map[string]string{"HUB_READ_ONLY": "maybe"}[key] })
 	assert.Error(t, err)
 }

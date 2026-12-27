@@ -40,6 +40,7 @@ type config struct {
 	basePolicy string
 	readOnly   bool
 	simulator  string
+	boxPolicy  string
 }
 
 func main() {
@@ -80,6 +81,8 @@ func parseConfig(args []string, env func(string) string) (config, error) {
 		"refuse policy changes (HUB_READ_ONLY)")
 	flags.StringVar(&c.simulator, "simulator", env("HUB_SIMULATOR"),
 		"`program` that compares two policies on recorded decisions (HUB_SIMULATOR)")
+	flags.StringVar(&c.boxPolicy, "box-policy", env("HUB_BOX_POLICY"),
+		"`name` of the BoxPolicy that carries the policy to the Box Operator of this cluster (HUB_BOX_POLICY)")
 	return c, flags.Parse(args)
 }
 
@@ -92,9 +95,20 @@ func run(parent context.Context, c config) error {
 		}
 		base = string(content)
 	}
-	source, err := policy.OpenFileStore(c.data, base)
+	store, err := policy.OpenFileStore(c.data, base)
 	if err != nil {
 		return err
+	}
+	var source policy.Source = store
+	if c.boxPolicy != "" {
+		cluster, err := policy.InCluster(os.Getenv)
+		if err != nil {
+			return fmt.Errorf("-box-policy: %w", err)
+		}
+		if source, err = policy.PublishAsBoxPolicy(parent, store, cluster, c.boxPolicy); err != nil {
+			return err
+		}
+		log.Printf("the Box Operator gets the policy as BoxPolicy %s", c.boxPolicy)
 	}
 	saved, err := status.Open(c.data)
 	if err != nil {

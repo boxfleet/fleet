@@ -1,0 +1,220 @@
+# Strands Fleet beside the Box Operator. The hub writes its policy to the BoxPolicy "fleet", and the
+# operator loads that policy into each running box that names it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fleet
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fleet-hub
+  namespace: fleet
+---
+# The hub can change one policy and nothing else in the cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fleet-hub
+rules:
+  - apiGroups: ["strands.example.com"]
+    resources: ["boxpolicies"]
+    resourceNames: ["fleet"]
+    verbs: ["get", "patch"]
+  # A create request carries no name that resourceNames can match.
+  - apiGroups: ["strands.example.com"]
+    resources: ["boxpolicies"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fleet-hub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fleet-hub
+subjects:
+  - kind: ServiceAccount
+    name: fleet-hub
+    namespace: fleet
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fleet-base-policy
+  namespace: fleet
+data:
+  base.dw: |
+    // Fleet baseline. The hub appends the hosts that the security team blocks or allows.
+
+    @id("model_apis")
+    permit (principal, action == Box::Action::"net:connect", resource)
+    when { context.input.host == "api.anthropic.com" || context.input.host == "api.openai.com" };
+
+    @id("model_requests")
+    permit (principal, action == Box::Action::"http:request", resource)
+    when { context.input.host == "api.anthropic.com" || context.input.host == "api.openai.com" };
+
+    @id("dev_services")
+    permit (principal, action == Box::Action::"net:connect", resource)
+    when {
+      context.input.host == "github.com" || context.input.host == "api.github.com" ||
+      context.input.host == "registry.npmjs.org" || context.input.host == "pypi.org" ||
+      context.input.host == "huggingface.co" || context.input.host == "api.linear.app" ||
+      context.input.host == "slack.com" || context.input.host == "content.dropboxapi.com"
+    };
+
+    @id("dev_requests")
+    permit (principal, action == Box::Action::"http:request", resource)
+    when {
+      context.input.host == "github.com" || context.input.host == "api.github.com" ||
+      context.input.host == "registry.npmjs.org" || context.input.host == "pypi.org" ||
+      context.input.host == "huggingface.co" || context.input.host == "api.linear.app" ||
+      context.input.host == "slack.com" || context.input.host == "content.dropboxapi.com"
+    };
+
+    @id("no_package_publish")
+    @description("Agents install packages. They do not publish them.")
+    forbid (principal, action == Box::Action::"http:request", resource)
+    when { context.input.host == "registry.npmjs.org" && context.input.method == "PUT" };
+
+    @id("shell_commands")
+    permit (principal, action == Box::Action::"shell:exec", resource);
+
+    @id("project_files")
+    permit (principal, action in [Box::Action::"fs:read", Box::Action::"fs:write"], resource)
+    when { context.input.path like "~/project/*" };
+
+    @id("no_env")
+    @description("The .env file holds credentials the agent must not read.")
+    forbid (principal, action == Box::Action::"fs:read", resource)
+    when { context.input.path == "~/project/.env" };
+
+    @id("metadata_addresses")
+    @description("Refuse the cloud metadata service.")
+    forbid (principal, action == Box::Action::"net:connect", resource)
+    when { context.input has ip4 && context.input.ip4 like "169.254.*" };
+
+    @id("dev_null")
+    @description("The example agents discard what they download.")
+    permit (principal, action in [Box::Action::"fs:read", Box::Action::"fs:write"], resource)
+    when { context.input.path == "/dev/null" };
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fleet-hub
+  namespace: fleet
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleet-hub
+  namespace: fleet
+spec:
+  replicas: 1
+  # Two hubs must not share one data directory.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: fleet-hub
+  template:
+    metadata:
+      labels:
+        app: fleet-hub
+    spec:
+      serviceAccountName: fleet-hub
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub
+          image: example.com/fleet-hub:dev
+          env:
+            - name: HUB_BOX_POLICY
+              value: fleet
+            - name: HUB_BASE_POLICY
+              value: /etc/fleet/base.dw
+          ports:
+            - name: telemetry
+              containerPort: 4318
+            - name: control
+              containerPort: 4319
+          readinessProbe:
+            tcpSocket:
+              port: control
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: base-policy
+              mountPath: /etc/fleet
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: fleet-hub
+        - name: base-policy
+          configMap:
+            name: fleet-base-policy
+---
+# Boxes send telemetry to the first port. The second port is the UI and the API, which have no login:
+# the NetworkPolicy below opens it to the Box gateway only, and the gateway asks for a login.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fleet-hub
+  namespace: fleet
+spec:
+  selector:
+    app: fleet-hub
+  ports:
+    - name: telemetry
+      port: 4318
+      targetPort: telemetry
+    - name: control
+      port: 4319
+      targetPort: control
+---
+# The cluster must enforce network policies. Without that, each pod can change the policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fleet-hub
+  namespace: fleet
+spec:
+  podSelector:
+    matchLabels:
+      app: fleet-hub
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - port: telemetry
+    - ports:
+        - port: control
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: box-operator-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: gateway
