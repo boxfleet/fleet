@@ -2,6 +2,7 @@ import { CanvasTexture, SRGBColorSpace } from "three"
 
 import { AGENTS, type Service } from "@/shared/services"
 import type { AgentKind } from "@/shared/types"
+import { at } from "@/lib/base"
 
 const SIZE = 256
 const textures = new Map<string, CanvasTexture>()
@@ -44,7 +45,7 @@ function tileTexture({ key, logo, invert, glyph }: Tile): CanvasTexture {
       )
       texture.needsUpdate = true
     }
-    image.src = `/logos/${logo}.svg`
+    image.src = at(`/logos/${logo}.svg`)
   }
   return texture
 }

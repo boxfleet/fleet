@@ -18,6 +18,7 @@ import { COVERAGE_LABEL, LOCAL_ID } from "@/lib/fleet-model"
 import type { Coverage } from "@/shared/coverage"
 import { AGENTS, SERVICES, type Service } from "@/shared/services"
 import type { AgentKind, Decision } from "@/shared/types"
+import { at } from "@/lib/base"
 
 const COVERAGE_MARK: Record<Coverage, { icon: LucideIcon; tone: string }> = {
   enforced: { icon: CircleCheck, tone: "text-good" },
@@ -67,7 +68,7 @@ export function AgentLogo({
   if (logo)
     return (
       <img
-        src={`/logos/${logo}.svg`}
+        src={at(`/logos/${logo}.svg`)}
         alt=""
         className={cn("size-5", className)}
       />
@@ -89,7 +90,7 @@ export function ServiceLogo({
   if (service.logo) {
     return (
       <img
-        src={`/logos/${service.logo}.svg`}
+        src={at(`/logos/${service.logo}.svg`)}
         alt=""
         className={cn(
           "size-5 object-contain",
@@ -124,7 +125,11 @@ export function DecisionLogo({
 }) {
   if (decision.command && COMMAND_LOGOS.has(decision.command)) {
     return (
-      <img src={`/logos/${decision.command}.svg`} alt="" className="size-5" />
+      <img
+        src={at(`/logos/${decision.command}.svg`)}
+        alt=""
+        className="size-5"
+      />
     )
   }
   return <ServiceLogo service={service} />

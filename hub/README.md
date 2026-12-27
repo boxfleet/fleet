@@ -31,6 +31,7 @@ Each setting is a flag or an environment variable. A flag wins.
 | `-base-policy` | `HUB_BASE_POLICY` | built in | Dogwood file for the first revision |
 | `-simulator` | `HUB_SIMULATOR` | none | Program that tests a policy draft, such as [`simulator/run.sh`](../docs/policy-changes.md) |
 | `-read-only` | `HUB_READ_ONLY` | `false` | Refuse policy changes |
+| `-box-policy` | `HUB_BOX_POLICY` | none | Name of the `BoxPolicy` that carries the policy to the Box Operator. The hub must run in a pod |
 
 `HUB_HOST` and `HUB_PORT` set both addresses at once.
 
@@ -65,8 +66,10 @@ its own network, or set `HUB_READ_ONLY=true`.
 ## Policy sources
 
 `policy.Source` in `internal/policy/policy.go` is the only thing the hub knows about policy storage.
-`FileStore` is the one implementation. A Kubernetes source for `BoxPolicy` is not written, because no
-`BoxPolicy` schema is published yet.
+`FileStore` keeps the revisions. `BoxPolicySource` wraps it for a cluster that runs the Box Operator: with
+`-box-policy <name>` the hub also writes the newest revision to the `BoxPolicy` of that name
+(`strands.example.com/v1alpha1`), with the service account of its pod. The operator loads the policy into each
+running box that names it. See [`examples/box-operator`](../examples/box-operator/README.md).
 
 ## Network evidence
 

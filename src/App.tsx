@@ -36,6 +36,7 @@ import { flowsOf } from "@/lib/flows"
 import { castOf, useStory } from "@/lib/story"
 import { cn } from "@/lib/utils"
 import { TREND_MINUTES, totalAt } from "@/shared/trend"
+import { MANAGE } from "@/lib/base"
 
 const FleetScene = lazy(() => import("@/components/scene/fleet-scene"))
 
@@ -195,6 +196,22 @@ export default function App() {
             <FlaskConical aria-hidden /> Test a policy
           </TabsTrigger>
         </TabsList>
+        {MANAGE.length > 0 && (
+          <nav
+            aria-label="Manage"
+            className="inline-flex h-8 items-center rounded-lg bg-muted p-[3px]"
+          >
+            {MANAGE.map(({ name, href }) => (
+              <a
+                key={href}
+                href={href}
+                className="inline-flex h-[calc(100%-1px)] items-center rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground"
+              >
+                {name}
+              </a>
+            ))}
+          </nav>
+        )}
         {simulated > 0 && (
           <Badge variant="outline">
             {simulated === live.length

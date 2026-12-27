@@ -1,0 +1,88 @@
+# Strands Fleet with the Box Operator
+
+The hub runs in the cluster of the [Box Operator](https://github.com/strands-agents/box). The operator runs the
+boxes, and Strands Fleet shows them and changes their policy. No box restarts for a policy change. The gateway of the
+operator serves Strands Fleet behind its own sign-in, so the two are one console.
+
+| Who | Does what |
+| --- | --- |
+| Hub | Writes each policy revision to one `BoxPolicy`, with the setting `-box-policy` |
+| Operator | Loads that `BoxPolicy` into each running box whose `spec.policyRef` names it |
+| Operator | Gives each box a telemetry target that points to the hub, with the name and the namespace of the `Box` |
+| Box | Reports the digest of the policy it loaded, which the hub compares with the revision |
+| Gateway | Serves the hub under `/fleet/` to a person who signed in, and checks what that person can do |
+
+## Run it
+
+You need a cluster that already runs the Box Operator.
+
+1. Build the hub image, and load it into the cluster. For kind:
+
+   ```bash
+   docker build --build-arg UI_BASE=/fleet/ -t example.com/fleet-hub:dev .
+   kind load docker-image example.com/fleet-hub:dev --name <cluster>
+   ```
+
+2. Install the hub. It creates the `BoxPolicy` `fleet` from its first revision.
+
+   ```bash
+   kubectl apply -f examples/box-operator/hub.yaml
+   ```
+
+3. Tell the operator to send the records of each box to the hub. Add these arguments to the operator
+   (`manager.args` in its Helm chart):
+
+   ```
+   --telemetry-endpoint=http://fleet-hub.fleet.svc:4318
+   --telemetry-header=x-fleet-box={box}
+   --telemetry-header=x-fleet-group={namespace}
+   ```
+
+4. Create the agents. Each `Box` names the policy `fleet`.
+
+   ```bash
+   kubectl apply -f examples/box-operator/boxes.yaml
+   ```
+
+5. Tell the gateway of the operator where the hub is (`gateway.args` in its Helm chart):
+
+   ```
+   --fleet-url=http://fleet-hub.fleet.svc:4319
+   --fleet-policy=fleet
+   ```
+
+6. Open the console, and sign in with a Kubernetes token.
+
+   ```bash
+   kubectl -n box-operator-system port-forward service/box-operator-gateway 8080:80
+   ```
+
+   Open http://localhost:8080. The tabs Live to Test a policy are Strands Fleet, and the tabs Boxes, Policies and
+   Reports manage the operator. Block `pypi.org`: in a few seconds each box shows the new revision, and
+   `kubectl -n research logs atlas-0` shows `SITE pypi.org BLOCKED` from the same pod.
+
+## Who can do what
+
+The hub has no login, so the gateway decides. It asks the cluster about the token of the person:
+
+| The token can | The person can |
+| --- | --- |
+| `get` the `BoxPolicy` `fleet` | See Strands Fleet |
+| `patch` the `BoxPolicy` `fleet` | Block and allow hosts, publish a policy, and every other change |
+
+The `NetworkPolicy` in `hub.yaml` lets only the gateway reach the control port. It names the namespace
+`box-operator-system`: change it when the operator runs in another one. A cluster that does not enforce network
+policies leaves the port open to every pod.
+
+The image above works only under `/fleet/`. For a hub at the root of its own address, build without `UI_BASE`.
+
+## Limits
+
+- A box shows the current revision only when `fleet` is its whole policy. A guard policy of the operator adds text
+  to the policy file of a box, so the box reports a different digest, and the hub shows that box as not current.
+- A box that names another policy sends its records too. The hub shows it, and shows it as not current.
+- The hub can change the `BoxPolicy` `fleet` and nothing else. It does not read `Box` or `BoxReport` objects.
+- When the cluster refuses a change, the hub keeps the revision and returns an error. The next change sends the
+  newest revision.
+- The base policy in `hub.yaml` is `policy/base.dw` plus one rule for `/dev/null`, which the example agents write to.
+- Tested on a kind cluster (arm64, Kubernetes 1.37) with the operator in StatefulSet mode.
