@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	boxPolicyAPI   = "strands.example.com/v1alpha1"
+	boxPolicyAPI   = "box.strandsagents.com/v1alpha1"
 	fieldManager   = "strands-fleet"
 	serviceAccount = "/var/run/secrets/kubernetes.io/serviceaccount"
 	applyTimeout   = 15 * time.Second
