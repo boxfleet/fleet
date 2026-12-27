@@ -154,8 +154,8 @@ sidecar, a Secret, or box settings that the script does not know.
 
 - Pass `--cluster <name>` for another kind cluster. With `--box`, which you can repeat, pass `--json` for one line of
   JSON for each box.
-- The script offers the boxes that it finds when it connects. Start it again after you add a box. The
-  [Go hub](hub/README.md) cannot ask for copies yet.
+- The script offers the boxes that it finds when it connects. Start it again after you add a box.
+- It works with the TypeScript hub and with the [Go hub](hub/README.md).
 - The script adds the namespaces `box-tests` and `box-system`, and a rule that accepts only attack copies in
   `box-tests`. A copy can talk to nobody. When the cluster does not enforce network policies, the copy attacks nothing.
 - It does not test the model, DNS, IPv6, or a tool outside the Box gateway.

@@ -2,9 +2,7 @@
 
 One binary that receives OpenTelemetry records from Strands Box, publishes policy revisions and serves the
 UI. It answers the same routes and writes the same `data/` files as the TypeScript hub in `server/`, so the
-UI, the simulator and `npm run box` work with either one.
-
-This port follows the API of commit `1a1d17e`.
+UI, the simulator and the scripts work with either one.
 
 ## Build and run
 
@@ -50,7 +48,10 @@ address.
 
 The API accepts only a loopback `Host` and `Origin`. This stops web pages, not programs, so it is no
 replacement for a private address. Read-only mode refuses every policy change. It
-still accepts box names and refusal reports, because those do not change the policy.
+still accepts box names, refusal reports, attack copies and way-in tests, because those do not change the policy.
+
+The hub has no access to a cluster and calls no model. For an attack copy, it asks the connected `npm run copies`. For a
+way-in test, it asks the connected `npm run way-in`.
 
 ## Container
 

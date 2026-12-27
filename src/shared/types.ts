@@ -184,7 +184,7 @@ export interface CopyRun {
   results: AttemptResult[]
 }
 
-/** The Go hub starts no tests, so it leaves these out. */
+/** An older Go hub leaves these out. */
 interface Tests {
   copies?: CopyRun[]
   /** The boxes that a connected script can copy. A delta has it only when it changed. */

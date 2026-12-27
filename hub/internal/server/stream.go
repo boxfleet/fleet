@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,6 +21,14 @@ type stream struct {
 	events chan []byte
 	// plays names the boxes that the reader can attack for the demo.
 	plays []string
+	// copies names the boxes that the reader can copy and attack.
+	copies []string
+	// wayIns names the attacks whose way in the reader can test on a model.
+	wayIns []string
+}
+
+func namesIn(list string) []string {
+	return slices.DeleteFunc(strings.Split(list, ","), func(name string) bool { return name == "" })
 }
 
 func eventOf(name string, data any) ([]byte, error) {
@@ -31,9 +40,12 @@ func eventOf(name string, data any) ([]byte, error) {
 }
 
 func (h *Hub) stream(w http.ResponseWriter, r *http.Request) error {
-	s := &stream{events: make(chan []byte, streamBacklog)}
-	if query := r.URL.Query(); query.Has("plays") {
-		s.plays = strings.Split(query.Get("plays"), ",")
+	query := r.URL.Query()
+	s := &stream{
+		events: make(chan []byte, streamBacklog),
+		plays:  namesIn(query.Get("plays")),
+		copies: namesIn(query.Get("copies")),
+		wayIns: namesIn(query.Get("wayIns")),
 	}
 
 	h.mu.Lock()
@@ -41,6 +53,7 @@ func (h *Hub) stream(w http.ResponseWriter, r *http.Request) error {
 	h.flushLocked()
 	snapshot := h.fleet.Snapshot()
 	h.streams[s] = struct{}{}
+	h.updateOffersLocked()
 	h.mu.Unlock()
 	defer h.drop(s)
 
@@ -118,7 +131,17 @@ func (h *Hub) dropLocked(s *stream) {
 	if _, open := h.streams[s]; open {
 		delete(h.streams, s)
 		close(s.events)
+		h.updateOffersLocked()
 	}
+}
+
+func (h *Hub) updateOffersLocked() {
+	var copies, wayIns []string
+	for s := range h.streams {
+		copies = append(copies, s.copies...)
+		wayIns = append(wayIns, s.wayIns...)
+	}
+	h.fleet.Offer(copies, wayIns)
 }
 
 func (h *Hub) closeStreams() {

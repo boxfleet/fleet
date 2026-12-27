@@ -162,7 +162,11 @@ function connect() {
     update({ connected: false })
     stream = openStream()
   }, 1000)
+  // Chrome keeps a page that the user left, with its stream, and permits only six connections to the hub.
+  const leave = () => stream.close()
+  window.addEventListener("pagehide", leave)
   return () => {
+    window.removeEventListener("pagehide", leave)
     stream.close()
     clearInterval(tick)
   }

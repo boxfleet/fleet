@@ -87,6 +87,11 @@ type Fleet struct {
 	sensors   *ordered[Sensor]
 	evidence  *evidence
 
+	Copies         *Copies
+	WayIns         *WayIns
+	copyable       []string
+	testableWayIns []string
+
 	changedRuns     *set
 	removedRuns     *set
 	changedHosts    *set
@@ -98,6 +103,8 @@ type Fleet struct {
 	changedSensors  *set
 	newDecisions    []Decision
 	newRevisions    []policy.Revision
+	newCopyable     []string
+	newTestable     []string
 }
 
 func Now() int64 { return time.Now().UnixMilli() }
@@ -116,6 +123,11 @@ func New(clock func() int64) *Fleet {
 		findings: newOrdered[Finding](),
 		sensors:  newOrdered[Sensor](),
 		evidence: newEvidence(clock()),
+		Copies:   newCopies(clock),
+		WayIns:   newWayIns(clock),
+
+		copyable:       []string{},
+		testableWayIns: []string{},
 	}
 	f.clearChanges()
 	return f
@@ -176,6 +188,34 @@ func (f *Fleet) Refuse(name, subject, reason string) int {
 	return refused
 }
 
+// HasRealBox tells whether a box with this name runs outside the simulator.
+func (f *Fleet) HasRealBox(name string) bool {
+	for _, run := range f.runs.all {
+		profile, ok := f.profiles.get(run.BoxName)
+		if ok && profile.Name == name && !profile.Simulated && run.Phase == Running {
+			return true
+		}
+	}
+	return false
+}
+
+// Offer sets the boxes that a connected script can copy, and the attacks whose way in it can test.
+func (f *Fleet) Offer(copyable, wayIns []string) {
+	if next := distinct(copyable); !slices.Equal(f.copyable, next) {
+		f.copyable, f.newCopyable = next, next
+	}
+	if next := distinct(wayIns); !slices.Equal(f.testableWayIns, next) {
+		f.testableWayIns, f.newTestable = next, next
+	}
+}
+
+// distinct never returns nil, because a delta leaves out a nil list.
+func distinct(names []string) []string {
+	sorted := append([]string{}, names...)
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
+}
+
 func (f *Fleet) Publish(revision policy.Revision) {
 	f.revisions = append(f.revisions, revision)
 	f.newRevisions = append(f.newRevisions, revision)
@@ -194,6 +234,11 @@ func (f *Fleet) Snapshot() Snapshot {
 		RuleHits:  f.ruleHits.values(),
 		Decisions: append([]Decision{}, f.decisions...),
 		Revisions: append([]policy.Revision{}, f.revisions...),
+
+		Copies:         f.Copies.all(),
+		Copyable:       f.copyable,
+		WayIns:         f.WayIns.all(),
+		TestableWayIns: f.testableWayIns,
 	}
 	for _, run := range f.runs.all {
 		snapshot.Runs = append(snapshot.Runs, *run)
@@ -203,7 +248,7 @@ func (f *Fleet) Snapshot() Snapshot {
 
 // Status leaves out simulated boxes, because the simulator reports its own boxes again.
 func (f *Fleet) Status() Status {
-	status := Status{Runs: []Run{}, Profiles: []Profile{}}
+	status := Status{Runs: []Run{}, Profiles: []Profile{}, Copies: f.Copies.all(), WayIns: f.WayIns.all()}
 	kept := map[string]bool{}
 	for _, run := range f.runs.all {
 		if profile, _ := f.profiles.get(run.BoxName); profile.Simulated || run.ended() {
@@ -228,6 +273,8 @@ func (f *Fleet) Restore(status Status) {
 	for _, profile := range status.Profiles {
 		f.profiles.set(profile.BoxName, profile)
 	}
+	f.Copies.restore(status.Copies)
+	f.WayIns.restore(status.WayIns)
 }
 
 // TakeDelta returns everything that changed since the last call, and false when nothing did.
@@ -247,6 +294,11 @@ func (f *Fleet) TakeDelta() (Delta, bool) {
 		RuleHits:    f.ruleHits.pick(f.changedRules),
 		Decisions:   f.newDecisions,
 		Revisions:   f.newRevisions,
+
+		Copies:         f.Copies.takeChanges(),
+		Copyable:       f.newCopyable,
+		WayIns:         f.WayIns.takeChanges(),
+		TestableWayIns: f.newTestable,
 	}
 	for id := range f.changedRuns.all {
 		if run, ok := f.runs.get(id); ok {
@@ -269,6 +321,7 @@ func (f *Fleet) clearChanges() {
 	f.changedSensors = newOrdered[struct{}]()
 	f.newDecisions = []Decision{}
 	f.newRevisions = []policy.Revision{}
+	f.newCopyable, f.newTestable = nil, nil
 }
 
 func (f *Fleet) runOf(id, boxName string, at int64) *Run {

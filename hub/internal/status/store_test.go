@@ -86,6 +86,8 @@ func TestKeepsARunningRealBoxAndItsNameOverAHubRestart(t *testing.T) {
 			},
 		}},
 		Profiles: []fleet.Profile{profile},
+		Copies:   []fleet.CopyRun{},
+		WayIns:   []fleet.WayInRun{},
 	}, r.restart(f).Status())
 }
 
@@ -121,5 +123,35 @@ func TestStartsEmptyWhenTheStatusFileIsDamaged(t *testing.T) {
 	require.NoError(t, store.Save(fleet.New(r.clock).Status()))
 	content, err := os.ReadFile(file)
 	require.NoError(t, err)
-	assert.Equal(t, `{"runs":[],"profiles":[]}`, string(content))
+	assert.Equal(t, `{"runs":[],"profiles":[],"copies":[],"wayIns":[]}`, string(content))
+}
+
+func TestKeepsTheResultOfACopyAndStillWaitsForARunningOneOverAHubRestart(t *testing.T) {
+	r := newRig(t)
+	before := fleet.New(r.clock)
+	done, _ := before.Copies.Start("docs-sync", "")
+	report := fleet.CopyReport{
+		State:   fleet.TestDone,
+		Policy:  &fleet.CopyPolicy{FileName: "fleet-r1.dw", Digest: "sha256:aa", Enforcement: fleet.Enforce},
+		Results: []fleet.AttemptResult{{ID: "s1ngularity/files", Result: "stopped"}},
+	}
+	assert.True(t, before.Copies.Report(done.ID, report))
+	queued, _ := before.Copies.Start("repo-watch", "")
+	wayIn, _ := before.WayIns.Start("toxic-flow")
+
+	f := r.restart(before)
+	assert.Equal(t, fleet.Status{
+		Runs:     []fleet.Run{},
+		Profiles: []fleet.Profile{},
+		Copies: []fleet.CopyRun{
+			{ID: done.ID, Box: "docs-sync", RequestedAt: r.now, EndedAt: r.now, CopyReport: report},
+			{ID: queued.ID, Box: "repo-watch", RequestedAt: r.now, CopyReport: fleet.CopyReport{
+				State: fleet.TestQueued, Results: []fleet.AttemptResult{},
+			}},
+		},
+		WayIns: []fleet.WayInRun{{ID: wayIn.ID, Attack: "toxic-flow", RequestedAt: r.now, WayInReport: fleet.WayInReport{
+			State: fleet.TestRunning, Tries: []string{},
+		}}},
+	}, f.Status())
+	assert.True(t, f.Copies.Report(queued.ID, fleet.CopyReport{State: fleet.TestFailed}))
 }

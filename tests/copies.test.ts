@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -10,7 +10,14 @@ import { hubEvents, type HubEvent } from "../server/hub-events.ts"
 import { createHub } from "../server/hub.ts"
 import { RevisionStore } from "../server/revisions.ts"
 import { StatusStore } from "../server/status-store.ts"
-import type { CopyEvent, CopyRun, FleetDelta } from "../src/shared/types.ts"
+import { GAP_RULES } from "../src/shared/attacks.ts"
+import {
+  COPY_STAGES,
+  type CopyEvent,
+  type CopyRun,
+  type FleetDelta,
+} from "../src/shared/types.ts"
+import { WAY_IN_TRIES } from "../src/shared/way-in.ts"
 import { control } from "./helpers.ts"
 
 let directory: string, server: Server, url: string, fleet: Fleet, now: number
@@ -224,4 +231,19 @@ it("gives up on a copy when its script is lost", () => {
     { state: "failed", reason: expect.stringContaining("stopped answering") },
   ])
   expect(fleet.copies.start("docs-sync")).toBeDefined()
+})
+
+it("uses the same rules, stages and tries as the Go hub", () => {
+  const source = readFileSync(
+    join(import.meta.dirname, "../hub/internal/server/tests.go"),
+    "utf8"
+  )
+  const listOf = (name: string) => {
+    const [, list = ""] =
+      new RegExp(`${name} = \\[\\]string{([^}]*)}`).exec(source) ?? []
+    return [...list.matchAll(/"([^"]+)"/g)].map(([, item]) => item)
+  }
+  expect(listOf("gapRules")).toEqual(GAP_RULES.map(({ id }) => id))
+  expect(listOf("copyStages")).toEqual(COPY_STAGES)
+  expect(source).toContain(`wayInTries = ${WAY_IN_TRIES}\n`)
 })

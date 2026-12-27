@@ -41,6 +41,14 @@ func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
 		return h.changePolicy(w, r, disallow)
 	case "POST /api/attack":
 		return h.startAttack(w, r)
+	case "POST /api/copies":
+		return h.startCopy(w, r)
+	case "POST /api/copies/result":
+		return h.recordCopy(w, r)
+	case "POST /api/way-in":
+		return h.startWayIn(w, r)
+	case "POST /api/way-in/result":
+		return h.recordWayIn(w, r)
 	case "POST /api/policy":
 		return h.changePolicy(w, r, replaceBase)
 	case "POST " + draftPath, "POST " + replayPath:

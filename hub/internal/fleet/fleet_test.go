@@ -132,6 +132,8 @@ func TestCountsADecisionOnceWhenItArrivesAsALogAndAsASpan(t *testing.T) {
 		RuleHits:  []fleet.RuleHits{{Rule: "dev", Hits: 1}},
 		Decisions: []fleet.Decision{githubDecision(record)},
 		Revisions: []policy.Revision{},
+		Copies:    []fleet.CopyRun{}, Copyable: []string{},
+		WayIns: []fleet.WayInRun{}, TestableWayIns: []string{},
 	}, f.Snapshot())
 }
 
@@ -291,6 +293,7 @@ func TestTakeDeltaReturnsEachChangeOnce(t *testing.T) {
 		Sensors:   []fleet.Sensor{},
 		RuleHits:  []fleet.RuleHits{{Rule: "dev", Hits: 1}},
 		Decisions: []fleet.Decision{githubDecision(record)}, Revisions: []policy.Revision{},
+		Copies: []fleet.CopyRun{}, WayIns: []fleet.WayInRun{},
 	}
 	delta, changed := f.TakeDelta()
 	assert.True(t, changed)

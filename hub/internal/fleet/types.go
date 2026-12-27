@@ -188,6 +188,13 @@ type Snapshot struct {
 	RuleHits  []RuleHits        `json:"ruleHits"`
 	Decisions []Decision        `json:"decisions"`
 	Revisions []policy.Revision `json:"revisions"`
+
+	Copies []CopyRun `json:"copies"`
+	// Copyable has the boxes that a connected script can copy.
+	Copyable []string   `json:"copyable"`
+	WayIns   []WayInRun `json:"wayIns"`
+	// TestableWayIns has the attacks whose way in a connected script can test.
+	TestableWayIns []string `json:"testableWayIns"`
 }
 
 type Delta struct {
@@ -203,16 +210,25 @@ type Delta struct {
 	RuleHits    []RuleHits        `json:"ruleHits"`
 	Decisions   []Decision        `json:"decisions"`
 	Revisions   []policy.Revision `json:"revisions"`
+
+	Copies []CopyRun  `json:"copies"`
+	WayIns []WayInRun `json:"wayIns"`
+	// A delta has these two only when they changed. An empty list says that no script is left.
+	Copyable       []string `json:"copyable,omitzero"`
+	TestableWayIns []string `json:"testableWayIns,omitzero"`
 }
 
 func (d Delta) empty() bool {
 	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Routes)+
 		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions)+
-		len(d.Findings)+len(d.Sensors) == 0
+		len(d.Findings)+len(d.Sensors)+len(d.Copies)+len(d.WayIns) == 0 &&
+		d.Copyable == nil && d.TestableWayIns == nil
 }
 
 // Status is what a restarted hub cannot learn again.
 type Status struct {
-	Runs     []Run     `json:"runs"`
-	Profiles []Profile `json:"profiles"`
+	Runs     []Run      `json:"runs"`
+	Profiles []Profile  `json:"profiles"`
+	Copies   []CopyRun  `json:"copies"`
+	WayIns   []WayInRun `json:"wayIns"`
 }
