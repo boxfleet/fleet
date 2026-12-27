@@ -37,8 +37,9 @@ policy. For one box, use `discover -box`.
 Box decides an HTTP call twice: for its connection and for its request. The replay shows both as one call. The
 command-line tool counts each decision, so its numbers are higher. A long pause between calls plays shorter.
 
-A simulator is a program on the computer of the hub, so the container image of the hub does not have one. For a hub in a
-cluster, or an earlier hub, forward its control port and serve both functions from your computer:
+The [container image](../Dockerfile) of the hub includes the simulator, which needs a writable `/tmp`. In the image it
+runs beside the hub, with the same network and permissions. For a hub without a simulator, forward its control port and
+serve both functions from your computer:
 
 ```bash
 cd hub

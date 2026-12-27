@@ -23,6 +23,10 @@ You need a cluster that already runs the Box Operator.
    kind load docker-image example.com/fleet-hub:dev --name <cluster>
    ```
 
+   If the nodes of the cluster have another processor than your computer, add `--platform linux/amd64` or
+   `--platform linux/arm64` to `docker build`. The image includes the simulator for **Test a policy**, so the first
+   build takes a few minutes.
+
 2. Install the hub. It creates the `BoxPolicy` `fleet` from its first revision.
 
    ```bash

@@ -7,6 +7,9 @@
 !public
 !src
 !hub
+!simulator/Cargo.toml
+!simulator/Cargo.lock
+!simulator/src
 hub/bin
 hub/data
 hub/ui/dist

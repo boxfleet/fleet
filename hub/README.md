@@ -27,7 +27,7 @@ Each setting is a flag or an environment variable. A flag wins.
 | `-control` | `HUB_CONTROL_ADDR` | `127.0.0.1:4318` | Listen address for `/api/*` and the UI |
 | `-data` | `HUB_DATA` | `data` | Directory for policy revisions and box status |
 | `-base-policy` | `HUB_BASE_POLICY` | built in | Dogwood file for the first revision |
-| `-simulator` | `HUB_SIMULATOR` | none | Program that tests a policy draft, such as [`simulator/run.sh`](../docs/policy-changes.md) |
+| `-simulator` | `HUB_SIMULATOR` | none, `/box-policy-simulate` in the image | Program that tests a policy draft, such as [`simulator/run.sh`](../docs/policy-changes.md) |
 | `-read-only` | `HUB_READ_ONLY` | `false` | Refuse policy changes |
 | `-box-policy` | `HUB_BOX_POLICY` | none | Name of the `BoxPolicy` that carries the policy to the Box Operator. The hub must run in a pod |
 
@@ -60,6 +60,8 @@ way-in test, it asks the connected `npm run way-in`.
 docker build -t strands-fleet .
 docker run -p 4318:4318 -p 127.0.0.1:4319:4319 -v strands-fleet:/data strands-fleet
 ```
+
+The image includes the simulator of **Test a policy**. If the root file system is read-only, give it a writable `/tmp`.
 
 Open http://localhost:4319. Other containers on the same Docker network can reach port 4319. Put the hub on
 its own network, or set `HUB_READ_ONLY=true`.

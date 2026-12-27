@@ -169,6 +169,8 @@ spec:
             - name: base-policy
               mountPath: /etc/fleet
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -176,6 +178,10 @@ spec:
         - name: base-policy
           configMap:
             name: fleet-base-policy
+        # The simulator of "Test a policy" writes a policy file here.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
 ---
 # Boxes send telemetry to the first port. The second port is the UI and the API, which have no login:
 # the NetworkPolicy below opens it to the Box gateway only, and the gateway asks for a login.
