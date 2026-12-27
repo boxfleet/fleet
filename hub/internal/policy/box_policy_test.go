@@ -68,7 +68,7 @@ func TestTheFirstRevisionReachesTheClusterAtTheStart(t *testing.T) {
 	require.Len(t, fake.applied, 1)
 	request := fake.requests[0]
 	assert.Equal(t, http.MethodPatch, request.Method)
-	assert.Equal(t, "/apis/strands.example.com/v1alpha1/boxpolicies/fleet", request.URL.Path)
+	assert.Equal(t, "/apis/box.strandsagents.com/v1alpha1/boxpolicies/fleet", request.URL.Path)
 	assert.Equal(t, "strands-fleet", request.URL.Query().Get("fieldManager"))
 	assert.Equal(t, "true", request.URL.Query().Get("force"))
 	assert.Equal(t, "Bearer hub-token", request.Header.Get("Authorization"))

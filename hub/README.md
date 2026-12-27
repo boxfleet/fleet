@@ -71,7 +71,7 @@ its own network, or set `HUB_READ_ONLY=true`.
 `policy.Source` in `internal/policy/policy.go` is the only thing the hub knows about policy storage.
 `FileStore` keeps the revisions. `BoxPolicySource` wraps it for a cluster that runs the Box Operator: with
 `-box-policy <name>` the hub also writes the newest revision to the `BoxPolicy` of that name
-(`strands.example.com/v1alpha1`), with the service account of its pod. The operator loads the policy into each
+(`box.strandsagents.com/v1alpha1`), with the service account of its pod. The operator loads the policy into each
 running box that names it. See [`examples/box-operator`](../examples/box-operator/README.md).
 
 ## Network evidence

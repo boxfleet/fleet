@@ -17,12 +17,12 @@ kind: ClusterRole
 metadata:
   name: fleet-hub
 rules:
-  - apiGroups: ["strands.example.com"]
+  - apiGroups: ["box.strandsagents.com"]
     resources: ["boxpolicies"]
     resourceNames: ["fleet"]
     verbs: ["get", "patch"]
   # A create request carries no name that resourceNames can match.
-  - apiGroups: ["strands.example.com"]
+  - apiGroups: ["box.strandsagents.com"]
     resources: ["boxpolicies"]
     verbs: ["create"]
 ---

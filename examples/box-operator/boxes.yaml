@@ -8,7 +8,7 @@ metadata:
     # Box builds its sandbox inside a pod user namespace, which the baseline level refuses.
     pod-security.kubernetes.io/enforce: privileged
 ---
-apiVersion: strands.example.com/v1alpha1
+apiVersion: box.strandsagents.com/v1alpha1
 kind: Box
 metadata:
   name: atlas
@@ -47,7 +47,7 @@ spec:
     limits:
       memory: 512Mi
 ---
-apiVersion: strands.example.com/v1alpha1
+apiVersion: box.strandsagents.com/v1alpha1
 kind: Box
 metadata:
   name: nova
@@ -94,7 +94,7 @@ metadata:
     # Box builds its sandbox inside a pod user namespace, which the baseline level refuses.
     pod-security.kubernetes.io/enforce: privileged
 ---
-apiVersion: strands.example.com/v1alpha1
+apiVersion: box.strandsagents.com/v1alpha1
 kind: Box
 metadata:
   name: echo
@@ -133,7 +133,7 @@ spec:
     limits:
       memory: 512Mi
 ---
-apiVersion: strands.example.com/v1alpha1
+apiVersion: box.strandsagents.com/v1alpha1
 kind: Box
 metadata:
   name: iris

@@ -3,8 +3,8 @@ import type { AttemptResult } from "../src/shared/copy-results.ts"
 import type { Attempt } from "../src/shared/predict.ts"
 import type { CopyStage } from "../src/shared/types.ts"
 
-export const BOX_TESTS = "boxtests.strands.example.com"
-export const BOXES = "boxes.strands.example.com"
+export const BOX_TESTS = "boxtests.box.strandsagents.com"
+export const BOXES = "boxes.box.strandsagents.com"
 
 export interface BoxTestStatus {
   phase?: "Pending" | "Running" | "Succeeded" | "Failed"
@@ -46,7 +46,7 @@ export const boxTestOf = (input: {
   /** Policy text that only the copy gets. */
   draft?: string
 }) => ({
-  apiVersion: "strands.example.com/v1alpha1",
+  apiVersion: "box.strandsagents.com/v1alpha1",
   kind: "BoxTest",
   metadata: { name: input.name, namespace: input.namespace },
   spec: {
