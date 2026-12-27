@@ -65,6 +65,23 @@ You need a cluster that already runs the Box Operator.
    Reports manage the operator. Block `pypi.org`: in a few seconds each box shows the new revision, and
    `kubectl -n research logs atlas-0` shows `SITE pypi.org BLOCKED` from the same pod.
 
+## See the network evidence
+
+Box Sensor shows in the **Observed** tab what really left each pod, also from a program that goes around Box. No box
+restarts for it. It needs Tetragon, which reads the kernel events of every node with `SYS_ADMIN` and `SYS_PTRACE`, so a
+cluster administrator must agree to it.
+
+1. Build the image from `sensor/` of [Box Sensor](https://github.com/boxfleet/sensor), make it available to the nodes,
+   and set its name in `sensor/sensor.yaml`.
+2. Install Tetragon, then the policy and the sensor. The policy observes the boxes in `research` and `support`: add a
+   copy for each other namespace with boxes.
+
+   ```bash
+   helm install tetragon tetragon --repo https://helm.cilium.io --version 1.8.0 -n kube-system \
+     -f examples/box-operator/sensor/tetragon-values.yaml
+   kubectl apply -f examples/box-operator/sensor/policy.yaml -f examples/box-operator/sensor/sensor.yaml
+   ```
+
 ## Who can do what
 
 The hub has no login, so the gateway decides. It asks the cluster about the token of the person:

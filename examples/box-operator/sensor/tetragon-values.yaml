@@ -1,0 +1,13 @@
+# Without privileged mode, which is the chart's default. The sensor's user must be able to read the
+# event file, so the file holds connection events only, without process arguments.
+tetragon:
+  exportFilePerm: "644"
+  exportAllowList: '{"event_set":["PROCESS_KPROBE"]}'
+  exportDenyList: ""
+  redactionFilters: '{"redact":["(?s)(.+)"]}'
+tetragonOperator:
+  enabled: false
+crds:
+  installMethod: helm
+export:
+  mode: ""
