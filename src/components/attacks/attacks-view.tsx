@@ -34,6 +34,7 @@ import { AttackList } from "./attack-list"
 import { AttackStage } from "./attack-stage"
 import { AttackSteps } from "./attack-steps"
 import { CloseGap } from "./close-gap"
+import { PlayControls } from "./play-controls"
 import { PodSteps } from "./pod-steps"
 
 /** A box that restarted leaves its earlier run behind for some time. */
@@ -373,9 +374,11 @@ function BoxAttacks({
                 isUntestedDraft={isUntestedDraft}
                 action={
                   playback ? (
-                    <Button variant="secondary" onClick={playback.skip}>
-                      Skip to the result
-                    </Button>
+                    <PlayControls
+                      playback={playback}
+                      hasMany={isRunning && order.length > 1}
+                      canStep={now.phase === "attack"}
+                    />
                   ) : (
                     <Button
                       variant="secondary"
@@ -661,8 +664,11 @@ function Tell({
           ]
         : [outcome.attack.name, outcome.attack.story]
   return (
-    <div className="pointer-events-none absolute inset-x-4.5 top-3.5 flex items-start justify-between gap-4">
-      <div className="w-[27%] min-w-52 [text-shadow:0_1px_8px_#000]">
+    <div className="pointer-events-none absolute inset-x-4.5 top-3.5 flex items-start justify-between gap-4 max-sm:flex-col max-sm:gap-2">
+      <div
+        key={title}
+        className="w-[27%] min-w-52 animate-in duration-300 [text-shadow:0_1px_8px_#000] fade-in max-sm:w-full"
+      >
         <h3 className="text-xl leading-tight font-semibold wide">{title}</h3>
         <p className="mt-1 text-[13px] leading-snug text-foreground/80">
           {text}

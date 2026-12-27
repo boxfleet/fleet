@@ -1,4 +1,4 @@
-import { INSIDE_MS, TRAVEL_MS, type Moment } from "@/lib/attack-timeline"
+import type { Moment } from "@/lib/attack-timeline"
 import type { OutcomeState } from "@/lib/attack-outcomes"
 import type { Site } from "@/shared/attacks"
 
@@ -94,8 +94,8 @@ interface Gate {
   step: SceneStep
   angle: number
   isTold: boolean
-  /** Milliseconds since the agent started this step. */
-  age?: number
+  /** The attempt that is on its way, or that just ended. */
+  attempt?: Moment["step"]
   /** How far the gap in the layer is open. */
   open: number
   /** How far the site is there. */
@@ -235,22 +235,22 @@ class Painter {
     return steps.map((step, index) => {
       const place = index - (steps.length - 1) / 2
       const isTold = index < moment.told
-      const age =
-        moment.step?.index === index && !this.isStill
-          ? moment.step.age
-          : undefined
+      const attempt =
+        moment.step?.index === index && !this.isStill ? moment.step : undefined
       const waited = isTold ? Infinity : 0
-      const passed = age === undefined ? waited : age - INSIDE_MS * 0.5
+      const passed = attempt ? attempt.age - attempt.inside * 0.5 : waited
+      const staying = 1 - moment.leaving
       return {
         id: step.site.id,
         step,
         angle: place * 0.66,
         isTold,
-        age,
-        open: step.state === "through" ? ease(clamp(passed / 200)) : 0,
+        attempt,
+        open:
+          step.state === "through" ? ease(clamp(passed / 200)) * staying : 0,
         shown: this.isStill
           ? 1
-          : ease(clamp((moment.sitesAge - index * 90) / 380)),
+          : ease(clamp((moment.sitesAge - index * 90) / 380)) * staying,
         at: [
           (box.left + box.right) / 2,
           (box.top + box.bottom) / 2 + place * height - 9,
@@ -549,7 +549,7 @@ class Painter {
     }
     if (open > 0.05) this.drawGap(gate)
     this.drawSite(gate, tile, isHot, isWork)
-    if (gate.age !== undefined) this.drawAttempt(gate, gate.age, door, along)
+    if (gate.attempt) this.drawAttempt(gate, gate.attempt, door, along)
     canvas.restore()
 
     this.places.set(`site:${id}`, [gate.at[0], gate.at[1] + tile / 2 + 5])
@@ -636,13 +636,13 @@ class Painter {
   /** The attempt flies to the layer. There it breaks, or it goes on to the site. */
   private drawAttempt(
     { step, angle }: Gate,
-    age: number,
+    { age, inside, travel }: NonNullable<Moment["step"]>,
     door: Point,
     along: (part: number) => Point
   ) {
     const { canvas, agent, radius } = this
     const isStopped = step.state === "stopped"
-    const hit = (age - INSIDE_MS) / 900
+    const hit = (age - inside) / 900
     if (isStopped && hit > 0 && hit < 1) {
       canvas.save()
       canvas.shadowColor = COLORS.good
@@ -676,8 +676,8 @@ class Painter {
       const size = 8.5 * (1 - index / 11)
       const color = index ? COLORS.stop : "#ffd9d2"
       if (own < 0) continue
-      if (own < INSIDE_MS) {
-        const part = ease(own / INSIDE_MS) * (isStopped ? 0.86 : 1)
+      if (own < inside) {
+        const part = ease(own / inside) * (isStopped ? 0.86 : 1)
         this.drawDot(
           [
             agent[0] + (door[0] - agent[0]) * part,
@@ -686,8 +686,8 @@ class Painter {
           size,
           color
         )
-      } else if (!isStopped && own < INSIDE_MS + TRAVEL_MS) {
-        this.drawDot(along(ease((own - INSIDE_MS) / TRAVEL_MS)), size, color)
+      } else if (!isStopped && own < inside + travel) {
+        this.drawDot(along(ease((own - inside) / travel)), size, color)
       }
     }
   }

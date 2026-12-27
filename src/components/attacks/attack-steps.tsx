@@ -115,8 +115,9 @@ export function AttackSteps({
     outcome.state === "through" && !isGap(outcome)
   return (
     <ol
+      key={attack.id}
       aria-label={`Steps of ${attack.name}`}
-      className="flex min-h-33 shrink-0 items-stretch overflow-x-auto border-t"
+      className="flex min-h-33 shrink-0 animate-in items-stretch overflow-x-auto border-t duration-300 fade-in"
     >
       <Cell title="Way in">
         <Title>{attack.wayIn}</Title>

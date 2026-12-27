@@ -38,13 +38,16 @@ const EDGE = 8
 function placeLabels(
   root: HTMLElement,
   top: number,
-  places: ReturnType<typeof drawScene>
+  places: ReturnType<typeof drawScene>,
+  leaving: number
 ) {
   const { clientWidth, clientHeight } = root
   for (const label of root.querySelectorAll<HTMLElement>("[data-place]")) {
     const place = places.get(label.dataset.place!)
     label.style.visibility = place ? "visible" : "hidden"
     if (!place) continue
+    if (/^(site|gate):/.test(label.dataset.place!))
+      label.style.opacity = `${1 - leaving}`
     const half = label.offsetWidth / 2 + EDGE
     const isCentered = label.dataset.place !== "pod"
     const x = isCentered
@@ -93,7 +96,12 @@ export function AttackStage({
       const exact = moment && playback ? playback.exact : moment
       const scene = { moment: exact, steps, isLogOnly }
       const places = drawScene(canvas.current, scene, now, isStill)
-      placeLabels(root.current, canvas.current.offsetTop, places)
+      placeLabels(
+        root.current,
+        canvas.current.offsetTop,
+        places,
+        exact?.leaving ?? 0
+      )
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)

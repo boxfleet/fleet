@@ -5,6 +5,7 @@ import {
   limitOf,
   momentAt,
   Playback,
+  startOf,
   totalOf,
   type PlayedAttack,
 } from "./attack-timeline"
@@ -26,6 +27,21 @@ describe("the play of a copy", () => {
       ...["clone", "fence", "0:0", "0:1"],
       ...["1:0", "1:1", "1:2", "done"],
     ])
+  })
+
+  it("holds each result, and clears the scene before the next attack", () => {
+    const second = startOf(ATTACKS, 1)
+    expect(momentAt(second - 2_100, ATTACKS)).toMatchObject({
+      attack: 0,
+      told: 1,
+      leaving: 0,
+    })
+    expect(momentAt(second - 30, ATTACKS).leaving).toBeCloseTo(0.9)
+    expect(momentAt(second, ATTACKS)).toMatchObject({ attack: 1, leaving: 0 })
+    expect(momentAt(totalOf(ATTACKS) - 30, ATTACKS)).toMatchObject({
+      told: 2,
+      leaving: 0,
+    })
   })
 
   it("does not show more of the pod than the cluster reported", () => {
@@ -86,6 +102,33 @@ describe("the clock", () => {
     const playback = new Playback({ isReplay: true })
     playback.subscribe(() => {})
     playback.follow(ATTACKS, Infinity)
+    run(100)
+    expect(playback.getMoment().phase).toBe("done")
+  })
+
+  it("stops when paused, and moves from attack to attack", () => {
+    const playback = new Playback({ isReplay: true })
+    playback.subscribe(() => {})
+    playback.next()
+    expect(playback.getMoment().phase).toBe("fence")
+    playback.follow(ATTACKS, Infinity)
+    run(200)
+    playback.toggle()
+    run(60_000)
+    expect(playback.getMoment()).toMatchObject({ attack: 0, told: 0 })
+
+    playback.next()
+    expect(playback.getPaused()).toBe(false)
+    expect(playback.getMoment().attack).toBe(1)
+    run(1_000)
+    playback.previous()
+    expect(playback.getMoment().attack).toBe(0)
+    run(3_000)
+    playback.previous()
+    expect(playback.exact).toMatchObject({ attack: 0, sitesAge: 0 })
+
+    playback.next()
+    playback.next()
     run(100)
     expect(playback.getMoment().phase).toBe("done")
   })

@@ -5,18 +5,42 @@ const CLONE_MS = 3_400
 const FENCE_MS = 1_900
 export const INTRO_MS = CLONE_MS + FENCE_MS
 
-const PROMPT_MS = 800
-const PAUSE_MS = 200
-/** The way from the agent to the layer, and from the layer to the site. */
-export const INSIDE_MS = 360
-export const TRAVEL_MS = 780
-
-/** Long enough to read the story of one attack, and short enough to watch all of them. */
-const PACES = {
-  full: { lead: 1_100, rest: 950 },
-  brief: { lead: 250, rest: 520 },
+interface Pace {
+  /** To read the name and the story. */
+  lead: number
+  prompt: number
+  hijack: number
+  /** The way from the agent to the layer, and from the layer to the site. */
+  inside: number
+  travel: number
+  /** Between two steps. */
+  rest: number
+  /** To read the result before the next attack. */
+  hold: number
 }
-const MAX_FULL_ATTACKS = 3
+
+/** The first attack teaches how to read the scene, so it is slower than the others. */
+const FIRST: Pace = {
+  lead: 1_400,
+  prompt: 1_400,
+  hijack: 500,
+  inside: 600,
+  travel: 1_000,
+  rest: 1_100,
+  hold: 2_200,
+}
+const NEXT: Pace = {
+  lead: 700,
+  prompt: 900,
+  hijack: 300,
+  inside: 500,
+  travel: 900,
+  rest: 700,
+  hold: 1_300,
+}
+const LEAVE_MS = 300
+/** After this time, "previous" starts the same attack again. */
+const RESTART_AFTER_MS = 1_500
 
 export interface PlayedAttack {
   id: string
@@ -34,31 +58,39 @@ export interface Moment {
   attack: number
   /** How many steps have a result. */
   told: number
-  step?: { index: number; age: number }
+  step?: { index: number; age: number; inside: number; travel: number }
   /** How long the sites of this attack are there. */
   sitesAge: number
+  /** How far the sites are gone, to make room for the next attack. */
+  leaving: number
 }
 
 const part = (clock: number, length: number) =>
   Math.min(1, Math.max(0, clock / length))
 
-const paceOf = (attacks: PlayedAttack[]) =>
-  attacks.length > MAX_FULL_ATTACKS ? PACES.brief : PACES.full
+const paceOf = (index: number) => (index === 0 ? FIRST : NEXT)
 
-const moveMs = (state: OutcomeState) =>
-  INSIDE_MS + (state === "through" ? TRAVEL_MS : 0)
+const moveMs = (state: OutcomeState, { inside, travel }: Pace) =>
+  inside + (state === "through" ? travel : 0)
 
-const lengthOf = ({ steps }: PlayedAttack, { lead, rest }: typeof PACES.full) =>
+const lengthOf = ({ steps }: PlayedAttack, pace: Pace) =>
   steps.reduce(
-    (sum, state) => sum + moveMs(state) + rest,
-    lead + PROMPT_MS + PAUSE_MS
+    (sum, state) => sum + moveMs(state, pace),
+    pace.lead +
+      pace.prompt +
+      pace.hijack +
+      pace.rest * Math.max(0, steps.length - 1) +
+      pace.hold
   )
+
+/** When an attack starts. The index after the last attack gives the end of the play. */
+export const startOf = (attacks: PlayedAttack[], index: number) =>
+  attacks
+    .slice(0, index)
+    .reduce((sum, attack, at) => sum + lengthOf(attack, paceOf(at)), INTRO_MS)
 
 export const totalOf = (attacks: PlayedAttack[]) =>
-  attacks.reduce(
-    (sum, attack) => sum + lengthOf(attack, paceOf(attacks)),
-    INTRO_MS
-  )
+  startOf(attacks, attacks.length)
 
 export const END: Moment = {
   phase: "done",
@@ -69,6 +101,7 @@ export const END: Moment = {
   attack: -1,
   told: Infinity,
   sitesAge: Infinity,
+  leaving: 0,
 }
 
 export function momentAt(clock: number, attacks: PlayedAttack[]): Moment {
@@ -81,17 +114,18 @@ export function momentAt(clock: number, attacks: PlayedAttack[]): Moment {
     attack: -1,
     told: 0,
     sitesAge: 0,
+    leaving: 0,
   }
   if (clock < INTRO_MS || attacks.length === 0) return intro
 
-  const pace = paceOf(attacks)
-  let age = clock - INTRO_MS
-  let index = 0
-  while (index < attacks.length && age >= lengthOf(attacks[index], pace))
-    age -= lengthOf(attacks[index++], pace)
-  if (index === attacks.length) return END
+  const index = attacks.findIndex((_, at) => clock < startOf(attacks, at + 1))
+  if (index < 0) return END
 
-  const prompt = part(age - pace.lead, PROMPT_MS)
+  const pace = paceOf(index)
+  const age = clock - startOf(attacks, index)
+  const isLast = index === attacks.length - 1
+  const left = startOf(attacks, index + 1) - clock
+  const prompt = part(age - pace.lead, pace.prompt)
   const attack: Moment = {
     ...intro,
     phase: "attack",
@@ -99,13 +133,19 @@ export function momentAt(clock: number, attacks: PlayedAttack[]): Moment {
     isHijacked: prompt > 0.85,
     attack: index,
     sitesAge: age,
+    leaving: isLast ? 0 : 1 - part(left, LEAVE_MS),
   }
-  let stepAge = age - pace.lead - PROMPT_MS - PAUSE_MS
+  let stepAge = age - pace.lead - pace.prompt - pace.hijack
   for (const [step, state] of attacks[index].steps.entries()) {
     if (stepAge < 0) break
-    attack.step = { index: step, age: stepAge }
-    if (stepAge >= moveMs(state)) attack.told = step + 1
-    stepAge -= moveMs(state) + pace.rest
+    attack.step = {
+      index: step,
+      age: stepAge,
+      inside: pace.inside,
+      travel: pace.travel,
+    }
+    if (stepAge >= moveMs(state, pace)) attack.told = step + 1
+    stepAge -= moveMs(state, pace) + pace.rest
   }
   return attack
 }
@@ -144,6 +184,7 @@ export class Playback {
   private clock: number
   private shown: Moment
   private isSkipping = isStill()
+  private isPaused = false
   private last?: number
   private frame = 0
   private readonly listeners = new Set<() => void>()
@@ -162,6 +203,38 @@ export class Playback {
 
   skip = () => {
     this.isSkipping = true
+    this.isPaused = false
+    this.tell()
+  }
+
+  toggle = () => {
+    this.isPaused = !this.isPaused
+    this.tell()
+  }
+
+  next = () => {
+    const { attack } = this.shown
+    if (attack < 0) return
+    if (attack === this.attacks.length - 1) this.skip()
+    else this.start(attack + 1)
+  }
+
+  previous = () => {
+    const { attack } = this.shown
+    if (attack < 0) return
+    const age = this.clock - startOf(this.attacks, attack)
+    this.start(age > RESTART_AFTER_MS ? attack : Math.max(0, attack - 1))
+  }
+
+  private start(attack: number) {
+    this.clock = startOf(this.attacks, attack)
+    this.shown = momentAt(this.clock, this.attacks)
+    this.isPaused = false
+    this.tell()
+  }
+
+  private tell() {
+    this.listeners.forEach((listener) => listener())
   }
 
   /** Every detail of this moment, for the scene. */
@@ -185,10 +258,11 @@ export class Playback {
 
   /** Changes only when the page has something new to say. */
   getMoment = () => this.shown
+  getPaused = () => this.isPaused
 
   private tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick)
-    const passed = Math.min(100, now - (this.last ?? now))
+    const passed = this.isPaused ? 0 : Math.min(100, now - (this.last ?? now))
     this.last = now
     this.clock = Math.min(
       this.isSkipping ? Infinity : this.clock + passed,
@@ -200,6 +274,6 @@ export class Playback {
         : momentAt(this.clock, this.attacks)
     if (isSame(next, this.shown)) return
     this.shown = next
-    this.listeners.forEach((listener) => listener())
+    this.tell()
   }
 }

@@ -4,10 +4,11 @@ A live view of a fleet of [Strands Box](https://github.com/strands-agents/box) s
 calls, what its policy denies, and which boxes have loaded the current policy. It needs no operator. Boxes
 send their OpenTelemetry records straight to the hub.
 
-![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp)
+![Traffic on the live map. Then an attack gets through the policy of a copied agent, and a draft rule closes the gap](docs/images/demo.gif)
 
-The screenshots show the simulated boxes that `npm run demo` starts, except those of Attack paths and Policy, which
-show [real boxes on Kubernetes](#run-real-boxes-on-kubernetes).
+The recording shows [real boxes on Kubernetes](#run-real-boxes-on-kubernetes). It is cut and
+sped up in places. The screenshots show the simulated boxes that `npm run demo` starts, except those of Attack paths
+and Policy, which show real boxes.
 
 ## Run
 
@@ -44,6 +45,8 @@ because both use the same ports.
 | Fleet | See the status of each box and how many attacks get through |
 | Policy | Read what agents can reach in plain words and how much they use it, or read the source with highlighting. While you edit, the page lists the hosts and attacks that the draft changes |
 
+![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp)
+
 | | |
 | --- | --- |
 | **3D.** Each box is inside the shield of its policy.<br>![Twelve boxes in 3D, each inside the shield of its policy, with calls that travel to the apps](docs/images/fleet-3d.webp) | **Attack paths.** A real attack on a copy of the agent, and the gap that it used.<br>![A hijacked copy of an agent inside a pod. The attack goes through a gap in the layer around it](docs/images/attack-paths.webp) |
@@ -52,6 +55,8 @@ because both use the same ports.
 
 - **Preview a block.** The details of an app show how many recent calls a block would have stopped, and in which
   boxes, before you publish it.
+- **Attack a copy.** The page plays the attacks one after the other. Pause with the space bar, and go to the previous or
+  the next attack with the arrow keys.
 - **Close a gap.** An attack that gets through offers a draft rule. Attack a copy with that rule to see that it stops the
   attack and that normal work still works, then publish it. An agent has the rule only when it reports the new policy.
 - **Block what nobody uses.** The Policy tab shows the recent calls to each allowed app, next to **Preview a block**.
