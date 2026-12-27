@@ -148,6 +148,11 @@ after two minutes.
 To attack boxes one time from the command line, name them: `npm run copies -- --box docs-sync`. Add
 `--rule github_writes_stay_in_acme` to try a draft rule. `src/shared/attacks.ts` lists the rules.
 
+On a cluster with the Strands Box operator, add `--operator`: `npm run copies -- --operator --cluster box-operator`.
+The script then builds no copy. It creates a `BoxTest` for the box, and the operator makes the copy, runs the attempts
+and reports each result in the status of the `BoxTest`. The script needs no `box-tests` namespace and no fake-sites
+image there. A file that the box settings hide from the agent is "stopped" there, with a reason and no rule.
+
 The copy has the same image, settings and policy, but fake secrets. It answers for each site itself, on the address
 that the cluster gives for the real one. The script runs Box twice in the copy: with a policy that permits everything,
 to prove that the test works, and with the real policy.

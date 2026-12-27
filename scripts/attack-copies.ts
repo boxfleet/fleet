@@ -2,6 +2,8 @@
  * Stands in for the Box Operator on a local kind cluster: it starts a copy of a running box, with fake
  * secrets and fake sites, and shows which attacks get through the policy that the box loaded.
  * With `--box` it attacks those boxes once. Without it, it waits for the hub to ask for a copy.
+ * With `--operator` the Strands Box operator of the cluster makes the copy: this script creates a BoxTest
+ * and reads its status.
  */
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -37,6 +39,14 @@ import type {
 import type { CopyReport } from "../server/copies.ts"
 import { hubEvents } from "../server/hub-events.ts"
 import {
+  BOXES,
+  BOX_TESTS,
+  boxTestOf,
+  resultsOf,
+  stageOf as testStageOf,
+  type BoxTestStatus,
+} from "./operator-test.ts"
+import {
   configMapOf,
   CopyDiffers,
   copyOf,
@@ -57,6 +67,7 @@ const { values: options } = parseArgs({
     namespace: { type: "string", default: "strands-fleet" },
     hub: { type: "string", default: "http://127.0.0.1:4318" },
     rule: { type: "string" },
+    operator: { type: "boolean", default: false },
     json: { type: "boolean", default: false },
   },
 })
@@ -94,6 +105,7 @@ async function prepareCluster() {
   const draft = `${kubeconfig}.${process.pid}`
   writeFileSync(draft, stdout, { mode: 0o600 })
   renameSync(draft, kubeconfig)
+  if (options.operator) return
   await Promise.all([
     kubectl(["apply", "-f", join(parts, "rules.yaml")]),
     run("docker", [
@@ -369,6 +381,84 @@ async function attackCopyOf(
   }
 }
 
+interface OperatorBox {
+  metadata: { name: string; namespace: string }
+  status?: { loadedDigest?: string }
+}
+
+/** The operator has boxes in several namespaces. `--namespace` chooses between two with one name. */
+async function operatorBox(name: string): Promise<OperatorBox> {
+  const { items } = await get<{ items: OperatorBox[] }>([BOXES, "-A"])
+  const found = items.filter(({ metadata }) => metadata.name === name)
+  const [box] =
+    found.length > 1
+      ? found.filter(({ metadata }) => metadata.namespace === options.namespace)
+      : found
+  if (found.length === 0) throw new Error(`The operator has no Box ${name}`)
+  if (!box) {
+    const places = found.map(({ metadata }) => metadata.namespace).join(" and ")
+    throw new Error(`${name} is in ${places}. Choose one with --namespace`)
+  }
+  return box
+}
+
+/** The operator composes the policy file of a box, so the hub has no revision with its text. */
+async function testInOperator(
+  name: string,
+  draft?: GapRule,
+  onProgress: OnProgress = () => {}
+): Promise<Report> {
+  onProgress({ stage: "looking_up" })
+  const box = await operatorBox(name)
+  const { namespace } = box.metadata
+  const digest = box.status?.loadedDigest
+  if (!digest) throw new CopyDiffers(`${name} loaded no policy file yet`)
+  const fileName = "policy.dw"
+  const { data } = await get<{ data: Record<string, string> }>([
+    ...["configmap", "-n", namespace, `${name}-box`],
+  ])
+  const testName = `fleet-${randomUUID().slice(0, 8)}`
+  const test = [BOX_TESTS, "-n", namespace, testName]
+  await kubectl(
+    ["create", "-f", "-"],
+    boxTestOf({
+      ...{ name: testName, namespace, box: name },
+      attempts: ATTEMPTS,
+      draft: draft?.text,
+    })
+  )
+  try {
+    const deadline = Date.now() + COPY_TIMEOUT_MS
+    let told = ""
+    for (;;) {
+      const { status = {} } = await get<{ status?: BoxTestStatus }>(test)
+      const stage = testStageOf(status)
+      if (stage !== told) onProgress({ stage, job: testName })
+      told = stage
+      if (status.phase === "Failed")
+        throw new Error(status.message ?? "The test failed")
+      if (status.phase === "Succeeded") {
+        const rules = parsePolicy(withRule(data[fileName] ?? "", draft))
+        return {
+          policy: { fileName, digest, enforcement: "enforce" },
+          sites: {},
+          results: resultsOf(ATTEMPTS, status),
+          predictions: ATTEMPTS.map(({ act }) =>
+            predict(rules, "enforce", act)
+          ),
+        }
+      }
+      if (Date.now() > deadline)
+        throw new Error("The test did not finish in time")
+      await sleep(500)
+    }
+  } finally {
+    await kubectl(["delete", ...test, "--ignore-not-found", "--wait=false"])
+  }
+}
+
+const attackCopy = options.operator ? testInOperator : attackCopyOf
+
 const WORDS = {
   through: "GOT THROUGH",
   stopped: "stopped",
@@ -404,7 +494,7 @@ function lineOf(box: string, { policy, sites, results, predictions }: Report) {
 async function attack(box: string) {
   const startedAt = Date.now()
   try {
-    const report = await attackCopyOf(box, gapRule(options.rule))
+    const report = await attackCopy(box, gapRule(options.rule))
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
     const { fileName, enforcement } = report.policy
     log(`${box} done in ${seconds} s`)
@@ -449,7 +539,7 @@ async function serveCopy({ id, box, rule }: CopyEvent) {
       .then(() => report(id, { ...progress, state: "running", results: [] }))
       .catch(() => {})
   }
-  const end = await attackCopyOf(box, gapRule(rule), onProgress).then(
+  const end = await attackCopy(box, gapRule(rule), onProgress).then(
     ({ policy, results }): CopyReport => ({
       state: "done",
       policy,
@@ -467,6 +557,10 @@ async function serveCopy({ id, box, rule }: CopyEvent) {
 }
 
 async function boxesInCluster(): Promise<string[]> {
+  if (options.operator) {
+    const boxes = await get<{ items: OperatorBox[] }>([BOXES, "-A"])
+    return [...new Set(boxes.items.map(({ metadata }) => metadata.name))]
+  }
   const { items } = await get<{ items: { metadata: { name: string } }[] }>([
     ...["deployments", "-n", options.namespace],
   ])
