@@ -5,7 +5,9 @@ RUN npm ci
 COPY index.html vite.config.ts tsconfig*.json ./
 COPY public public
 COPY src src
-RUN npx vite build
+# Behind the Box gateway the app is served under /fleet/.
+ARG UI_BASE=/
+RUN npx vite build --base=$UI_BASE
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS hub
 WORKDIR /src
