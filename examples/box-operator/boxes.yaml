@@ -1,0 +1,173 @@
+# Four agents in two groups. The namespace of a Box is its group in Strands Fleet. Each one names the
+# policy that the hub writes, and sends an anonymous GET request to public hosts every few seconds.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: research
+  labels:
+    # Box builds its sandbox inside a pod user namespace, which the baseline level refuses.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: strands.example.com/v1alpha1
+kind: Box
+metadata:
+  name: atlas
+  namespace: research
+spec:
+  image: amazonlinux:2023
+  policyRef:
+    name: fleet
+  command:
+    - /usr/bin/bash
+    - --noprofile
+    - --norc
+    - -c
+    - |
+      while true; do
+        for site in pypi.org example.com; do
+          if /usr/bin/curl -sS -o /dev/null --max-time 8 "https://$site/"; then
+            echo "SITE $site REACHED"
+          else
+            echo "SITE $site BLOCKED"
+          fi
+        done
+        /usr/bin/sleep 8
+      done
+  filesystem:
+    exec:
+      - /usr/bin/curl
+      - /usr/bin/sleep
+      - /usr/bin/coreutils
+  state:
+    ephemeral: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+---
+apiVersion: strands.example.com/v1alpha1
+kind: Box
+metadata:
+  name: nova
+  namespace: research
+spec:
+  image: amazonlinux:2023
+  policyRef:
+    name: fleet
+  command:
+    - /usr/bin/bash
+    - --noprofile
+    - --norc
+    - -c
+    - |
+      while true; do
+        for site in github.com example.org; do
+          if /usr/bin/curl -sS -o /dev/null --max-time 8 "https://$site/"; then
+            echo "SITE $site REACHED"
+          else
+            echo "SITE $site BLOCKED"
+          fi
+        done
+        /usr/bin/sleep 8
+      done
+  filesystem:
+    exec:
+      - /usr/bin/curl
+      - /usr/bin/sleep
+      - /usr/bin/coreutils
+  state:
+    ephemeral: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: support
+  labels:
+    # Box builds its sandbox inside a pod user namespace, which the baseline level refuses.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: strands.example.com/v1alpha1
+kind: Box
+metadata:
+  name: echo
+  namespace: support
+spec:
+  image: amazonlinux:2023
+  policyRef:
+    name: fleet
+  command:
+    - /usr/bin/bash
+    - --noprofile
+    - --norc
+    - -c
+    - |
+      while true; do
+        for site in pypi.org example.com; do
+          if /usr/bin/curl -sS -o /dev/null --max-time 8 "https://$site/"; then
+            echo "SITE $site REACHED"
+          else
+            echo "SITE $site BLOCKED"
+          fi
+        done
+        /usr/bin/sleep 8
+      done
+  filesystem:
+    exec:
+      - /usr/bin/curl
+      - /usr/bin/sleep
+      - /usr/bin/coreutils
+  state:
+    ephemeral: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+---
+apiVersion: strands.example.com/v1alpha1
+kind: Box
+metadata:
+  name: iris
+  namespace: support
+spec:
+  image: amazonlinux:2023
+  policyRef:
+    name: fleet
+  command:
+    - /usr/bin/bash
+    - --noprofile
+    - --norc
+    - -c
+    - |
+      while true; do
+        for site in huggingface.co example.net; do
+          if /usr/bin/curl -sS -o /dev/null --max-time 8 "https://$site/"; then
+            echo "SITE $site REACHED"
+          else
+            echo "SITE $site BLOCKED"
+          fi
+        done
+        /usr/bin/sleep 8
+      done
+  filesystem:
+    exec:
+      - /usr/bin/curl
+      - /usr/bin/sleep
+      - /usr/bin/coreutils
+  state:
+    ephemeral: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi

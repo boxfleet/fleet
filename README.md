@@ -118,6 +118,9 @@ When Box refuses the policy, the old pod keeps its last good one, and the UI sho
 - Ctrl+C stops the rollouts, but the pods stay. `npm run boxes:down` deletes the cluster `strands-fleet`. In a cluster
   of your own, delete the namespace `strands-fleet`.
 
+To run the hub beside the Box Operator, where a policy change needs no rollout, see
+[`examples/box-operator`](examples/box-operator/README.md).
+
 ## Attack a copy of a box
 
 `npm run copies` attacks a copy of a box from `npm run boxes`, and shows which attacks get through the policy that the

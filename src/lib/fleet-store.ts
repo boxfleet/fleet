@@ -18,6 +18,7 @@ import {
   type Sensor,
 } from "@/shared/types"
 import type { WayInRun } from "@/shared/way-in"
+import { at, BASE } from "@/lib/base"
 
 const MAX_DECISIONS = 400
 const MAX_ENTRIES = 2_000
@@ -93,7 +94,7 @@ const routeKey = ({ boxName, host }: Route) => `${boxName} ${host ?? ""}`
 let heardAt = 0
 
 function openStream() {
-  const stream = new EventSource("/api/stream")
+  const stream = new EventSource(at("/api/stream"))
   heardAt = Date.now()
   stream.addEventListener("heartbeat", () => {
     heardAt = Date.now()
@@ -201,12 +202,14 @@ async function send<T = Revision>(
   body: object,
   missing?: string
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(at(path), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   })
   const answer = await response.json().catch(() => ({}))
+  // Behind the Box gateway, a session that ended sends the person to its sign-in page.
+  if (response.status === 401 && BASE !== "") window.location.assign("/")
   if (missing && response.status === 404) throw new Error(missing)
   if (!response.ok) throw new Error(answer.error ?? "The hub did not answer.")
   return answer

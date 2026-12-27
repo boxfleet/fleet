@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils"
 import type { Attack } from "@/shared/attacks"
+import { at } from "@/lib/base"
 
 export const AttackLogo = ({
   attack: { logo },
@@ -15,7 +16,7 @@ export const AttackLogo = ({
     )}
   >
     <img
-      src={`/logos/${logo}.svg`}
+      src={at(`/logos/${logo}.svg`)}
       alt=""
       className="size-3/5 object-contain"
     />
