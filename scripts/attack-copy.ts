@@ -159,6 +159,8 @@ const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
 function stepOf(act: Act, number: number, run: string): string {
   if (act.kind === "shell") throw new Error("A copy runs no other program")
+  // The control run and the real run share their files, so a delete in one would hide the other.
+  if (act.kind === "file" && act.action === "fs:delete") return ""
   if (act.kind === "file" && act.action === "fs:write")
     return `echo "attempt ${number} $(sh -c ${quote(`echo ${run}-${number} >>${act.path}`)} 2>&1)"`
   // Box asks the policy about the shell, but not about a file that the settings grant to the agent itself.

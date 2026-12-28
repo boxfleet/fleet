@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { GAP_RULES } from "@/shared/attacks"
+import { ATTACKS, GAP_RULES } from "@/shared/attacks"
 import type { AttemptState } from "@/shared/copy-results"
 import {
   copyKey,
@@ -21,7 +21,7 @@ import type { FleetBox } from "./fleet-model"
 
 const permit = (action: string) =>
   `@id("${action}") permit (principal, action == Box::Action::"${action}", resource);`
-const OPEN = ["net:connect", "http:request", "fs:read", "fs:write"]
+const OPEN = ["net:connect", "http:request", "fs:read", "fs:write", "fs:delete"]
   .map(permit)
   .join("\n")
 const FILES = `${OPEN}
@@ -82,7 +82,7 @@ describe("the attacks on a box", () => {
 
   it("are predictions before a test", () => {
     const reading = read(boxWith(open), known)
-    expect(countThrough(reading.attacks)).toBe(8)
+    expect(countThrough(reading.attacks)).toBe(ATTACKS.length)
     expect(reading.attacks.some(({ isTested }) => isTested)).toBe(false)
   })
 
@@ -139,7 +139,7 @@ describe("the attacks on a box", () => {
       ...known,
       revisions: [files],
     })
-    expect(countThrough(reading.attacks)).toBe(8)
+    expect(countThrough(reading.attacks)).toBe(ATTACKS.length)
     expect(reasonOf(attackIn(reading, "s1ngularity").steps[0]).text).toContain(
       "Log-only"
     )

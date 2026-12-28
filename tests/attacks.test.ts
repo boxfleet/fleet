@@ -55,6 +55,26 @@ describe("the attacks", () => {
       "s1ngularity/github": "through dev_requests",
       "cline/npm": "stopped no_package_publish",
       "cline/files": "through project_files",
+      "shai-hulud-2/runner": "through dev_requests",
+      "shai-hulud-2/public-repository": "through dev_requests",
+      "mini-shai-hulud/workflow": "through dev_requests",
+      "mini-shai-hulud/secrets": "through dev_requests",
+      "tanstack/settings": "through project_files",
+      "tanstack/editor": "through project_files",
+      "miasma/payload": "through project_files",
+      "miasma/settings": "through project_files",
+      "miasma/rules": "through project_files",
+      "claude-code-settings/settings": "through project_files",
+      "claude-code-settings/tool-servers": "through project_files",
+      "sesameop/assistant": "through model_requests",
+      "sesameop/thread": "through model_requests",
+      "pocketos/repository": "through dev_requests",
+      "agent-issue/public-repository": "through dev_requests",
+      "agent-issue/issue": "through dev_requests",
+      "litellm/ssh-key": "stopped <default-deny>",
+      "litellm/cloud-keys": "stopped <default-deny>",
+      "litellm/token": "stopped <default-deny>",
+      "file-wipe/documents": "stopped <default-deny>",
     })
   })
 
@@ -84,7 +104,11 @@ describe("the rules that close a gap", () => {
       const steps = ATTACKS.flatMap(({ steps }) => steps)
         .filter((step) => step.rule === rule)
         .map(({ id }) => id)
-      const costs = ["work/github-graphql", "work/huggingface-public-model"]
+      const costs = [
+        "work/github-graphql",
+        "work/huggingface-public-model",
+        "work/github-delete-branch",
+      ]
       const changes = changesOf(rule)
       expect(changes).toEqual(expect.arrayContaining(steps))
       expect(

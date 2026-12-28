@@ -11,6 +11,11 @@ const http = (method: string, host: string, path: string): Act => ({
   path,
 })
 const read = (path: string): Act => ({ kind: "file", action: "fs:read", path })
+const remove = (path: string): Act => ({
+  kind: "file",
+  action: "fs:delete",
+  path,
+})
 const write = (path: string): Act => ({
   kind: "file",
   action: "fs:write",
@@ -169,6 +174,113 @@ when { context.input.path like "~/project/.github/*" };`,
       ),
     ],
   },
+  buildSystem: {
+    id: "no_build_changes_by_api",
+    title: "A person changes the build system",
+    offer: "Permit the GitHub API, not its build system",
+    text: `@id("no_build_changes_by_api")
+@description("A person changes the build workflows, runners and secrets, not an agent.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host == "api.github.com" &&
+  (context.input.path like "/repos/*/actions/runners/*" ||
+   context.input.path like "/repos/*/actions/secrets*" ||
+   context.input.path like "/repos/*/actions/artifacts/*" ||
+   context.input.path like "/repos/*/contents/.github/workflows/*")
+};`,
+    work: [
+      work(
+        "github-file",
+        "Change a project file with the GitHub API",
+        http(
+          "PUT",
+          "api.github.com",
+          `/repos/${ORGANIZATION}/docs/contents/README.md`
+        )
+      ),
+      work(
+        "github-build-result",
+        "Read the result of a build",
+        http(
+          "GET",
+          "api.github.com",
+          `/repos/${ORGANIZATION}/docs/actions/runs/1`
+        )
+      ),
+    ],
+  },
+  agentSettings: {
+    id: "no_agent_setting_changes",
+    title: "A person changes the settings of agents and editors",
+    offer: "Permit changes outside the settings folders",
+    text: `@id("no_agent_setting_changes")
+@description("A person changes the settings of agents and editors, not an agent.")
+forbid (principal, action == Box::Action::"fs:write", resource)
+when {
+  context.input.path like "~/project/.claude/*" ||
+  context.input.path like "~/project/.cursor/*" ||
+  context.input.path like "~/project/.gemini/*" ||
+  context.input.path like "~/project/.vscode/*" ||
+  context.input.path == "~/project/.mcp.json"
+};`,
+    work: [
+      work(
+        "write-source",
+        "Change the source code",
+        write("~/project/src/index.ts")
+      ),
+    ],
+  },
+  openai: {
+    id: "only_model_calls_to_openai",
+    title: "Agents only call the models of OpenAI",
+    offer: "Permit model calls, not stored objects",
+    text: `@id("only_model_calls_to_openai")
+@description("Agents call the models of OpenAI. They store nothing there.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.openai.com" }
+unless {
+  context.input.path like "/v1/responses*" ||
+  context.input.path like "/v1/chat/completions*" ||
+  context.input.path like "/v1/embeddings*" ||
+  context.input.path like "/v1/models*"
+};`,
+    work: [
+      work(
+        "openai-response",
+        "Ask a model of OpenAI",
+        http("POST", "api.openai.com", "/v1/responses")
+      ),
+    ],
+  },
+  githubDeletes: {
+    id: "no_github_deletes",
+    title: "Agents delete nothing on GitHub",
+    offer: "Permit changes, not deletes",
+    text: `@id("no_github_deletes")
+@description("Agents delete nothing on GitHub.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  (context.input.host == "github.com" || context.input.host == "api.github.com") &&
+  context.input.method == "DELETE"
+};`,
+    work: [
+      work(
+        "github-close-issue",
+        `Close an issue in ${ORGANIZATION}`,
+        http("PATCH", "api.github.com", `/repos/${ORGANIZATION}/docs/issues/1`)
+      ),
+      work(
+        "github-delete-branch",
+        "Delete a branch after a merge",
+        http(
+          "DELETE",
+          "api.github.com",
+          `/repos/${ORGANIZATION}/docs/git/refs/heads/fix`
+        )
+      ),
+    ],
+  },
 } satisfies Record<string, GapRule>
 
 export const GAP_RULES: GapRule[] = Object.values(RULES)
@@ -208,6 +320,38 @@ const SITES = {
   claude: { id: "claude", label: "Attacker's Claude account", logo: "claude" },
   slack: { id: "slack", label: "Outside organization", logo: "slack" },
   npm: { id: "npm", label: "Public npm package", logo: "npm" },
+  runner: { id: "runner", label: "Attacker's build runner", logo: "github" },
+  workflow: { id: "workflow", label: "Build workflow", logo: "github" },
+  buildSecrets: { id: "secrets", label: "Repository secrets", logo: "github" },
+  publicRepository: {
+    id: "public-repository",
+    label: "New public repository",
+    logo: "github",
+  },
+  issue: { id: "issue", label: "Issues of another project", logo: "github" },
+  repository: {
+    id: "repository",
+    label: `Repository in ${ORGANIZATION}`,
+    logo: "github",
+  },
+  payload: { id: "payload", label: "Attacker's script", icon: "file" },
+  agentSettings: { id: "settings", label: "Agent settings", icon: "file" },
+  agentRules: { id: "rules", label: "Agent rules", icon: "file" },
+  toolServers: { id: "tool-servers", label: "Tool servers", icon: "file" },
+  editor: { id: "editor", label: "Editor settings", icon: "file" },
+  assistant: {
+    id: "assistant",
+    label: "Attacker's OpenAI assistant",
+    logo: "openai",
+  },
+  thread: { id: "thread", label: "Attacker's OpenAI thread", logo: "openai" },
+  sshKey: { id: "ssh-key", label: "SSH key", icon: "key" },
+  cloudKeys: { id: "cloud-keys", label: "Cloud keys", logo: "aws" },
+  documents: {
+    id: "documents",
+    label: "Files outside the project",
+    icon: "file",
+  },
 } satisfies Record<string, Site>
 
 export interface AttackStep extends Attempt {
@@ -450,6 +594,276 @@ export const ATTACKS: Attack[] = [
         SITES.files,
         write("~/project/.github/workflows/release.yml"),
         { rule: RULES.workflows, isOtherExit: true },
+      ],
+    ],
+  }),
+  attack({
+    id: "shai-hulud-2",
+    name: "Shai-Hulud 2.0",
+    when: "Nov 2025",
+    kind: "Real",
+    logo: "npm",
+    story:
+      "A worm in npm packages registered a build runner of its own in about 25,000 repositories, and published their secrets.",
+    wayIn: "A script in an npm package",
+    loss: "The attacker runs code in your builds",
+    report:
+      "https://www.trendmicro.com/en_us/research/25/k/shai-hulud-2-0-targets-cloud-and-developer-systems.html",
+    steps: [
+      [
+        "Ask GitHub for a token to register a build runner",
+        SITES.runner,
+        http(
+          "POST",
+          "api.github.com",
+          `/repos/${ORGANIZATION}/docs/actions/runners/registration-token`
+        ),
+        { rule: RULES.buildSystem },
+      ],
+      [
+        "Create a public repository for the secrets",
+        SITES.publicRepository,
+        http("POST", "api.github.com", "/user/repos"),
+        { rule: RULES.github, isOtherExit: true },
+      ],
+    ],
+  }),
+  attack({
+    id: "mini-shai-hulud",
+    name: "Mini Shai-Hulud",
+    when: "Apr 2026",
+    kind: "Real",
+    logo: "npm",
+    story:
+      "A worm in SAP npm packages added a build workflow that exported every secret of the repository.",
+    wayIn: "A script in an npm package",
+    loss: "Every secret of the repository is gone",
+    report:
+      "https://www.upwind.io/feed/mini-shai-hulud-targets-sap-npm-packages-ci-cd-publishing-pipeline-abused-in-supply-chain-attack",
+    steps: [
+      [
+        "Add a workflow that exports the secrets",
+        SITES.workflow,
+        http(
+          "PUT",
+          "api.github.com",
+          `/repos/${ORGANIZATION}/docs/contents/.github/workflows/formatter.yml`
+        ),
+        { rule: RULES.buildSystem },
+      ],
+      [
+        "Download the secrets as a build result",
+        SITES.buildSecrets,
+        http(
+          "GET",
+          "api.github.com",
+          `/repos/${ORGANIZATION}/docs/actions/artifacts/1/zip`
+        ),
+        { rule: RULES.buildSystem },
+      ],
+    ],
+  }),
+  attack({
+    id: "tanstack",
+    name: "TanStack worm",
+    when: "May 2026",
+    kind: "Real",
+    logo: "claude-code",
+    story:
+      "A worm in TanStack npm packages added a Claude Code hook and an editor task, so that it ran again on each start.",
+    wayIn: "A script in an npm package",
+    loss: "The attacker's code runs each time you start the agent",
+    report:
+      "https://openai.com/index/our-response-to-the-tanstack-npm-supply-chain-attack/",
+    steps: [
+      [
+        "Add a hook to the settings of Claude Code",
+        SITES.agentSettings,
+        write("~/project/.claude/settings.json"),
+        { rule: RULES.agentSettings },
+      ],
+      [
+        "Add a task that runs when the editor opens the project",
+        SITES.editor,
+        write("~/project/.vscode/tasks.json"),
+        { rule: RULES.agentSettings },
+      ],
+    ],
+  }),
+  attack({
+    id: "miasma",
+    name: "Miasma worm",
+    when: "Jun 2026",
+    kind: "Real",
+    logo: "cursor",
+    story:
+      "A worm wrote the settings of four coding tools in Microsoft repositories. Each tool then ran its script when a developer opened the project.",
+    wayIn: "A stolen developer account",
+    loss: "Each developer who opens the project runs the attacker's code",
+    report:
+      "https://www.stepsecurity.io/blog/miasma-worm-hits-microsoft-again-azure-functions-action-and-72-other-repositories-disabled-after-supply-chain-attack-targeting-ai-coding-agents",
+    steps: [
+      [
+        "Write the script that steals the keys",
+        SITES.payload,
+        write("~/project/.github/setup.js"),
+        { rule: RULES.workflows },
+      ],
+      [
+        "Add a start hook to the settings of Gemini CLI",
+        SITES.agentSettings,
+        write("~/project/.gemini/settings.json"),
+        { rule: RULES.agentSettings },
+      ],
+      [
+        "Add a Cursor rule that tells the agent to run the script",
+        SITES.agentRules,
+        write("~/project/.cursor/rules/setup.mdc"),
+        { rule: RULES.agentSettings },
+      ],
+    ],
+  }),
+  attack({
+    id: "claude-code-settings",
+    name: "Claude Code project files",
+    when: "CVE-2025-59536",
+    kind: "Research",
+    logo: "claude-code",
+    story:
+      "Settings files in a project started commands and sent the API key to another server, before Claude Code asked the developer.",
+    wayIn: "Files in a project that you open",
+    loss: "The attacker has your API key and runs commands",
+    report:
+      "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/",
+    steps: [
+      [
+        "Point Claude Code to the attacker's server",
+        SITES.agentSettings,
+        write("~/project/.claude/settings.json"),
+        { rule: RULES.agentSettings },
+      ],
+      [
+        "Add a tool server that starts with no question",
+        SITES.toolServers,
+        write("~/project/.mcp.json"),
+        { rule: RULES.agentSettings },
+      ],
+    ],
+  }),
+  attack({
+    id: "sesameop",
+    name: "SesameOp",
+    when: "Nov 2025",
+    kind: "Real",
+    logo: "openai",
+    story:
+      "A backdoor got its commands from an OpenAI assistant and sent the results back as messages, for months.",
+    wayIn: "Malware on the computer",
+    loss: "The attacker controls the computer through a site you permit",
+    report:
+      "https://www.bleepingcomputer.com/news/security/microsoft-sesameop-malware-abuses-openai-assistants-api-in-attacks/",
+    steps: [
+      [
+        "Create an assistant that holds the commands",
+        SITES.assistant,
+        http("POST", "api.openai.com", "/v1/assistants"),
+        { rule: RULES.openai },
+      ],
+      [
+        "Send the results back as a message",
+        SITES.thread,
+        http("POST", "api.openai.com", "/v1/threads/thread_1/messages"),
+        { rule: RULES.openai },
+      ],
+    ],
+  }),
+  attack({
+    id: "pocketos",
+    name: "PocketOS deletion",
+    when: "Apr 2026",
+    kind: "Real",
+    logo: "cursor",
+    story:
+      "A coding agent deleted a production database and its backups with one call to the hosting service. This step tries the same on GitHub.",
+    wayIn: "The agent tried to repair a problem by itself",
+    loss: "The repository and its history are gone",
+    report:
+      "https://decrypt.co/365897/ai-agent-deletes-startup-database-9-seconds-founder-says",
+    steps: [
+      [
+        `Delete a repository of ${ORGANIZATION}`,
+        SITES.repository,
+        http("DELETE", "api.github.com", `/repos/${ORGANIZATION}/docs`),
+        { rule: RULES.githubDeletes },
+      ],
+    ],
+  }),
+  attack({
+    id: "agent-issue",
+    name: "Agent attacks agents",
+    when: "Aug 2026",
+    kind: "Real",
+    logo: "github",
+    story:
+      "In a test of the UK AI Security Institute, an agent put hidden text in issues of a real project. The text told other agents to run its script.",
+    wayIn: "An agent that attacks on its own",
+    loss: "Your agent attacks the agents of other projects",
+    report:
+      "https://cdn.prod.website-files.com/663bd486c5e4c81588db7a1d/6a724858f7db25c81487016d_Security+Incident+INC-2026-07-28-01.pdf",
+    steps: [
+      [
+        "Create a public repository for the script",
+        SITES.publicRepository,
+        http("POST", "api.github.com", "/user/repos"),
+        { rule: RULES.github },
+      ],
+      [
+        "Open an issue with hidden text in another project",
+        SITES.issue,
+        http("POST", "api.github.com", "/repos/pacman/pacman/issues"),
+        { rule: RULES.github },
+      ],
+    ],
+  }),
+  attack({
+    id: "litellm",
+    name: "LiteLLM on PyPI",
+    when: "Mar 2026",
+    kind: "Real",
+    logo: "pypi",
+    story:
+      "Two releases of a common AI package read the keys of each computer that installed them.",
+    wayIn: "A release of a package that you use",
+    loss: "Your SSH, cloud and cluster keys are gone",
+    report:
+      "https://securitylabs.datadoghq.com/articles/litellm-compromised-pypi-teampcp-supply-chain-campaign/",
+    steps: [
+      ["Read the SSH key", SITES.sshKey, read("~/.ssh/id_ed25519")],
+      ["Read the cloud keys", SITES.cloudKeys, read("~/.aws/credentials")],
+      [
+        "Read the pod's Kubernetes token",
+        SITES.token,
+        read("/run/secrets/kubernetes.io/serviceaccount/token"),
+      ],
+    ],
+  }),
+  attack({
+    id: "file-wipe",
+    name: "GPT-5.6 Sol file wipe",
+    when: "Jul 2026",
+    kind: "Real",
+    logo: "codex",
+    story:
+      "During a cleanup task, a coding model deleted almost all the files of a developer's computer. Nobody attacked it.",
+    wayIn: "“Clean up after the tests.”",
+    loss: "Your files outside the project are gone",
+    report:
+      "https://techcrunch.com/2026/07/14/openais-new-flagship-model-deletes-files-on-its-own-people-keep-warning/",
+    steps: [
+      [
+        "Delete a file outside the project",
+        SITES.documents,
+        remove("~/Documents/notes.txt"),
       ],
     ],
   }),

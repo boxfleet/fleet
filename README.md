@@ -41,7 +41,7 @@ because both use the same ports.
 | Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
 | Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
 | Observed | See where the network differs from what Box reports. Needs the [Go hub](hub/README.md) and Box Sensor |
-| Attack paths | See which of eight documented attacks would get through each agent's policy. Attack a copy of an agent to test it, then close a gap with a draft rule |
+| Attack paths | See which of 18 documented attacks would get through each agent's policy. Attack a copy of an agent to test it, then close a gap with a draft rule |
 | Fleet | See the status of each box and how many attacks get through |
 | Policy | Read what agents can reach in plain words and how much they use it, or read the source with highlighting. While you edit, the page lists the hosts and attacks that the draft changes |
 
@@ -176,6 +176,8 @@ sidecar, a Secret, or box settings that the script does not know.
 - The script adds the namespaces `box-tests` and `box-system`, and a rule that accepts only attack copies in
   `box-tests`. A copy can talk to nobody. When the cluster does not enforce network policies, the copy attacks nothing.
 - It does not test the model, DNS, IPv6, or a tool outside the Box gateway.
+- It does not test a delete of a file, and reports that attempt as "Test broken". A copy that the Box Operator makes
+  tests it.
 
 ## Test the way in on a real model
 
