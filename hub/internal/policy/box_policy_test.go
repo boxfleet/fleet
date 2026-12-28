@@ -160,3 +160,45 @@ func TestReadsThePolicyFileThatTheOperatorWroteForABox(t *testing.T) {
 	_, _, err = read("closed")
 	assert.ErrorContains(t, err, "read the policy file of research/closed: 403 Forbidden: forbidden")
 }
+
+func TestListsEveryPolicyOfTheClusterWithTheAgentsThatLoadedIt(t *testing.T) {
+	answers := map[string]string{
+		"/apis/box.strandsagents.com/v1alpha2/boxpolicies": `{"items":[
+			{"metadata":{"name":"scout","managedFields":[{"manager":"kubectl"}]},"spec":{"policy":"own"}},
+			{"metadata":{"name":"native-egress","managedFields":[{"manager":"native-policy"}]},
+			 "spec":{"policy":"guard","namespaceSelector":{"matchLabels":{"a":"b"}}}},
+			{"metadata":{"name":"fleet-rule-boxes","managedFields":[{"manager":"strands-fleet"}]},
+			 "spec":{"policy":"rule","boxes":[]}},
+			{"metadata":{"name":"fleet","managedFields":[{"manager":"box-operator"},{"manager":"strands-fleet"}]},
+			 "spec":{"policy":"fleet text","namespaceSelector":null}}]}`,
+		"/apis/box.strandsagents.com/v1alpha1/boxreports": `{"items":[
+			{"spec":{"box":{"namespace":"support","name":"echo"},"policies":[{"name":"fleet"},{"name":"native-egress"}]}},
+			{"spec":{"box":{"namespace":"research","name":"atlas"},"policies":[{"name":"fleet"}]}},
+			{"spec":{"box":{"namespace":"ai-agents","name":"scout"},"policies":[{"name":"scout"},{"name":"gone"}]}},
+			{"spec":{"box":{"namespace":"lab","name":"new"}}}]}`,
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer, ok := answers[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer api.Close()
+	cluster := &Cluster{URL: api.URL, Client: api.Client(), Token: func() (string, error) { return "token", nil }}
+
+	policies, err := cluster.Policies(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []ClusterPolicy{
+		{Name: "fleet", Text: "fleet text", Fleet: true, Agents: []BoxRef{{"research", "atlas"}, {"support", "echo"}}},
+		{Name: "fleet-rule-boxes", Text: "rule", Guard: true, Fleet: true, Agents: []BoxRef{}},
+		{Name: "native-egress", Text: "guard", Guard: true, Agents: []BoxRef{{"support", "echo"}}},
+		{Name: "scout", Text: "own", Agents: []BoxRef{{"ai-agents", "scout"}}},
+	}, policies)
+
+	delete(answers, "/apis/box.strandsagents.com/v1alpha1/boxreports")
+	_, err = cluster.Policies(context.Background())
+	assert.ErrorContains(t, err, "the cluster does not serve box.strandsagents.com/v1alpha1/boxreports")
+}

@@ -14,6 +14,7 @@ import {
   type Finding,
   type FleetDelta,
   type FleetSnapshot,
+  type ClusterPolicy,
   type Guard,
   type HostStat,
   type Revision,
@@ -53,6 +54,8 @@ export interface FleetView {
   guards: Guard[] | undefined
   /** The policy that a box must load when a guard reaches it, by the box name of its run. */
   boxPolicies: Map<string, Revision>
+  /** `undefined` in a hub beside no Box Operator, which knows its own policy only. */
+  policies: ClusterPolicy[] | undefined
 }
 
 let view: FleetView = {
@@ -75,6 +78,7 @@ let view: FleetView = {
   testableWayIns: [],
   guards: undefined,
   boxPolicies: new Map(),
+  policies: undefined,
 }
 /** The hub's clock minus ours, so ages stay right when the two machines disagree. */
 let skew = 0
@@ -134,6 +138,7 @@ function openStream() {
       testableWayIns: snapshot.testableWayIns ?? [],
       guards: snapshot.guards,
       boxPolicies: byBox(snapshot.boxPolicies ?? []),
+      policies: snapshot.policies,
     })
   })
   stream.addEventListener("delta", (event) => {
@@ -166,6 +171,7 @@ function openStream() {
       boxPolicies: delta.boxPolicies
         ? byBox(delta.boxPolicies)
         : view.boxPolicies,
+      policies: delta.policies ?? view.policies,
     })
     decisionListeners.forEach((listener) => listener(delta.decisions))
   })

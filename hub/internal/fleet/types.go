@@ -201,6 +201,8 @@ type Snapshot struct {
 	// BoxPolicies has the boxes that must load another text than the newest revision: a guard reaches
 	// them, or the Box Operator gives them another policy.
 	BoxPolicies []BoxPolicy `json:"boxPolicies,omitzero"`
+	// Policies is nil in a hub beside no Box Operator, which knows its own policy only.
+	Policies []policy.ClusterPolicy `json:"policies,omitzero"`
 }
 
 // BoxPolicy is the policy that one box must load. Only its text and its digest are its own.
@@ -231,13 +233,15 @@ type Delta struct {
 	// A delta has these two together, when a guard, the revision or a profile changed.
 	Guards      []policy.Guard `json:"guards,omitzero"`
 	BoxPolicies []BoxPolicy    `json:"boxPolicies,omitzero"`
+	// A delta has every policy of the cluster when one of them changed.
+	Policies []policy.ClusterPolicy `json:"policies,omitzero"`
 }
 
 func (d Delta) empty() bool {
 	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Routes)+
 		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions)+
 		len(d.Findings)+len(d.Sensors)+len(d.Copies)+len(d.WayIns) == 0 &&
-		d.Copyable == nil && d.TestableWayIns == nil && d.Guards == nil && d.BoxPolicies == nil
+		d.Copyable == nil && d.TestableWayIns == nil && d.Guards == nil && d.BoxPolicies == nil && d.Policies == nil
 }
 
 // Status is what a restarted hub cannot learn again.

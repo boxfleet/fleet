@@ -6,6 +6,13 @@ import { OutcomeChip } from "@/components/attacks/outcome-chip"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { compareAttacks } from "@/lib/attack-outcomes"
+import { MANAGE } from "@/lib/base"
+import {
+  agentsText,
+  inListOrder,
+  isFleetPolicy,
+  ownerNote,
+} from "@/lib/cluster-policies"
 import { ageOf, type FleetBox } from "@/lib/fleet-model"
 import type { Flow } from "@/lib/flows"
 import { publishPolicy, type FleetView } from "@/lib/fleet-store"
@@ -50,11 +57,26 @@ export function PolicyView({
   onTest: () => void
 }) {
   const [selectedRev, setSelectedRev] = useState<number>()
+  const [selectedPolicy, setSelectedPolicy] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState(false)
   const current = view.revisions.at(-1)
   const shown = view.revisions.find(({ rev }) => rev === selectedRev) ?? current
-  const text = shown?.text ?? ""
+  const policies = useMemo(
+    () => inListOrder(view.policies ?? []),
+    [view.policies]
+  )
+  // A draft is always a draft of the fleet policy.
+  const other = useMemo(
+    () =>
+      draft === undefined
+        ? policies.find(
+            (known) => known.name === selectedPolicy && !isFleetPolicy(known)
+          )
+        : undefined,
+    [draft, policies, selectedPolicy]
+  )
+  const text = other?.text ?? shown?.text ?? ""
   const policy = useMemo(() => read(text), [text])
   if (!current || !shown) return null
   const live = boxes.filter((box) => box.coverage !== "ended")
@@ -62,7 +84,10 @@ export function PolicyView({
     rule !== undefined && "rules" in policy
       ? policy.rules.find(({ id }) => id === rule)
       : undefined
-  const showsSource = source || rule !== undefined || "error" in policy
+  // A guard only forbids, so a summary of what it allows would show nothing.
+  const showsSource =
+    source || rule !== undefined || "error" in policy || other?.guard === true
+  const rules = MANAGE.find(({ name }) => name === "Rules")
 
   async function publish() {
     setBusy(true)
@@ -80,45 +105,86 @@ export function PolicyView({
 
   return (
     <div className="grid min-h-0 flex-1 gap-6 overflow-auto px-4 py-4 sm:px-6 lg:grid-cols-[200px_minmax(0,1fr)_240px] lg:overflow-hidden">
-      <section aria-label="Revisions" className="lg:overflow-auto">
-        <h2 className="mb-2 text-sm font-medium">Revisions</h2>
-        <ul className="space-y-1">
-          {[...view.revisions].reverse().map((revision) => (
-            <li key={revision.rev}>
-              <button
-                type="button"
-                aria-pressed={revision.rev === shown.rev}
-                disabled={draft !== undefined}
-                onClick={() => {
-                  setSelectedRev(revision.rev)
-                  onRule(undefined)
-                }}
-                className={cn(
-                  "w-full rounded-lg px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent",
-                  revision.rev === shown.rev && "bg-secondary"
-                )}
-              >
-                <span className="flex justify-between gap-2">
-                  <span className="font-medium">r{revision.rev}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {ageOf(revision.createdAt, view.now)}
-                  </span>
-                </span>
-                <span className="line-clamp-2 text-xs text-muted-foreground">
-                  {revision.note}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <div className="space-y-4 lg:overflow-auto">
+        {policies.length > 0 && (
+          <section aria-label="Policies">
+            <h2 className="mb-2 text-sm font-medium">Policies</h2>
+            <ul className="space-y-1">
+              {policies.map((known) => {
+                const isShown = other
+                  ? known.name === other.name
+                  : isFleetPolicy(known)
+                return (
+                  <li key={known.name}>
+                    <button
+                      type="button"
+                      aria-pressed={isShown}
+                      disabled={draft !== undefined}
+                      onClick={() => {
+                        setSelectedPolicy(known.name)
+                        setSource(false)
+                        onRule(undefined)
+                      }}
+                      className={cn(
+                        "w-full rounded-lg px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent",
+                        isShown && "bg-secondary"
+                      )}
+                    >
+                      <span className="block truncate font-medium">
+                        {known.name}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {known.guard ? "Guard" : "Policy"}, {agentsText(known)}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+        {!other && (
+          <section aria-label="Revisions">
+            <h2 className="mb-2 text-sm font-medium">Revisions</h2>
+            <ul className="space-y-1">
+              {[...view.revisions].reverse().map((revision) => (
+                <li key={revision.rev}>
+                  <button
+                    type="button"
+                    aria-pressed={revision.rev === shown.rev}
+                    disabled={draft !== undefined}
+                    onClick={() => {
+                      setSelectedRev(revision.rev)
+                      onRule(undefined)
+                    }}
+                    className={cn(
+                      "w-full rounded-lg px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent",
+                      revision.rev === shown.rev && "bg-secondary"
+                    )}
+                  >
+                    <span className="flex justify-between gap-2">
+                      <span className="font-medium">r{revision.rev}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {ageOf(revision.createdAt, view.now)}
+                      </span>
+                    </span>
+                    <span className="line-clamp-2 text-xs text-muted-foreground">
+                      {revision.note}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
 
       <section
         aria-label="Policy"
         className="flex min-h-0 min-w-0 flex-col gap-3"
       >
         <div className="flex flex-wrap items-center gap-3">
-          {draft === undefined && (
+          {draft === undefined && !other?.guard && (
             <ToggleGroup
               aria-label="Show"
               variant="outline"
@@ -137,10 +203,32 @@ export function PolicyView({
             </ToggleGroup>
           )}
           <h2 className="font-mono text-xs text-muted-foreground">
-            {draft === undefined ? shown.fileName : "Draft of the base policy"}
+            {other
+              ? other.name
+              : draft === undefined
+                ? shown.fileName
+                : "Draft of the base policy"}
           </h2>
-          <span className="ml-auto flex gap-2">
-            {draft === undefined ? (
+          <span className="ml-auto flex items-center gap-2">
+            {other ? (
+              <>
+                <span className="text-xs text-muted-foreground">
+                  {ownerNote(other)}
+                </span>
+                {rules && !other.fleet && (
+                  <Button
+                    variant="secondary"
+                    render={
+                      <a
+                        href={`${rules.href}/${encodeURIComponent(other.name)}`}
+                      />
+                    }
+                  >
+                    Open in Rules
+                  </Button>
+                )}
+              </>
+            ) : draft === undefined ? (
               <>
                 {shown.rev === current.rev && (
                   <Button onClick={onTest}>
@@ -187,7 +275,7 @@ export function PolicyView({
                 This page cannot read the policy: {policy.error}
               </p>
             )}
-            <PolicyCode text={shown.text} focus={focus} />
+            <PolicyCode text={text} focus={focus} />
           </>
         ) : (
           "rules" in policy && (
@@ -195,7 +283,9 @@ export function PolicyView({
               rules={policy.rules}
               hits={view.ruleHits}
               usage={
-                shown.rev === current.rev ? { flows, onPreview } : undefined
+                !other && shown.rev === current.rev
+                  ? { flows, onPreview }
+                  : undefined
               }
               onRule={onRule}
             />
@@ -203,23 +293,48 @@ export function PolicyView({
         )}
       </section>
 
-      <section aria-label="Rollout" className="lg:overflow-auto">
-        <h2 className="mb-2 text-sm font-medium">Rollout of r{current.rev}</h2>
-        <ul className="divide-y rounded-lg border">
-          {live.map((box) => (
-            <li
-              key={box.run.runId}
-              className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-            >
-              <span className="truncate">{box.name}</span>
-              <CoverageMark
-                coverage={box.coverage}
-                className="text-xs text-muted-foreground"
-              />
-            </li>
-          ))}
-        </ul>
-      </section>
+      {other ? (
+        <section aria-label="Agents" className="lg:overflow-auto">
+          <h2 className="mb-2 text-sm font-medium">Loaded by</h2>
+          {other.agents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No agent loaded it.</p>
+          ) : (
+            <ul className="divide-y rounded-lg border">
+              {other.agents.map(({ namespace, name }) => (
+                <li
+                  key={`${namespace}/${name}`}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                >
+                  <span className="truncate">{name}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {namespace}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : (
+        <section aria-label="Rollout" className="lg:overflow-auto">
+          <h2 className="mb-2 text-sm font-medium">
+            Rollout of r{current.rev}
+          </h2>
+          <ul className="divide-y rounded-lg border">
+            {live.map((box) => (
+              <li
+                key={box.run.runId}
+                className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+              >
+                <span className="truncate">{box.name}</span>
+                <CoverageMark
+                  coverage={box.coverage}
+                  className="text-xs text-muted-foreground"
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   )
 }

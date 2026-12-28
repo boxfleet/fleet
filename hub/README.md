@@ -83,6 +83,9 @@ The Box Operator owns the policy file of each box. With the same setting, the hu
 `<agent>-box` every 10 seconds, and judges each box by it. So a box that has a guard of another tool, or that names
 another policy, counts as enforced when it loaded its file.
 
+In the same step the hub lists every `BoxPolicy` and every `BoxReport`. The page shows each policy with the agents
+that loaded it, as the operator reports them. A policy that the field manager `strands-fleet` wrote is one of Fleet.
+
 ## Network evidence
 
 Box says what it decided. Box Sensor, which runs on each Kubernetes node, says what happened on the network. It

@@ -4,6 +4,7 @@ package fleet
 import (
 	"cmp"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -94,6 +95,8 @@ type Fleet struct {
 	testableWayIns []string
 	guards         []policy.Guard
 	policyFiles    map[policy.BoxRef]string
+	policies       []policy.ClusterPolicy
+	policiesNew    bool
 	guardsChanged  bool
 
 	changedRuns     *set
@@ -241,6 +244,15 @@ func (f *Fleet) SetFiles(written map[policy.BoxRef]string) {
 	f.policyFiles, f.guardsChanged = written, true
 }
 
+// SetPolicies takes every policy of the cluster. A list that is not nil says that this hub reads
+// them.
+func (f *Fleet) SetPolicies(policies []policy.ClusterPolicy) {
+	if f.policies != nil && reflect.DeepEqual(f.policies, policies) {
+		return
+	}
+	f.policies, f.policiesNew = policies, true
+}
+
 // RealBoxes names each box as the Box Operator does: its namespace, which is its group here, and
 // its name.
 func (f *Fleet) RealBoxes() []policy.BoxRef {
@@ -325,6 +337,7 @@ func (f *Fleet) Snapshot() Snapshot {
 		WayIns:         f.WayIns.all(),
 		TestableWayIns: f.testableWayIns,
 		Guards:         f.guards,
+		Policies:       f.policies,
 	}
 	if f.hasBoxPolicies() {
 		snapshot.BoxPolicies = f.boxPolicies()
@@ -389,6 +402,9 @@ func (f *Fleet) TakeDelta() (Delta, bool) {
 		WayIns:         f.WayIns.takeChanges(),
 		TestableWayIns: f.newTestable,
 	}
+	if f.policiesNew {
+		delta.Policies = f.policies
+	}
 	if f.guardsChanged {
 		delta.Guards, delta.BoxPolicies = f.guards, f.boxPolicies()
 	}
@@ -414,7 +430,7 @@ func (f *Fleet) clearChanges() {
 	f.newDecisions = []Decision{}
 	f.newRevisions = []policy.Revision{}
 	f.newCopyable, f.newTestable = nil, nil
-	f.guardsChanged = false
+	f.guardsChanged, f.policiesNew = false, false
 }
 
 func (f *Fleet) runOf(id, boxName string, at int64) *Run {

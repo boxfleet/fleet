@@ -36,6 +36,8 @@ type Options struct {
 	// PolicyFile reads the policy file that the Box Operator wrote for a box, or is nil in a hub
 	// beside no operator.
 	PolicyFile func(context.Context, policy.BoxRef) (string, bool, error)
+	// Policies reads every policy of the cluster, or is nil in a hub beside no operator.
+	Policies func(context.Context) ([]policy.ClusterPolicy, error)
 }
 
 type Hub struct {
@@ -74,7 +76,7 @@ func (h *Hub) Run(ctx context.Context) {
 	flush, heartbeat := time.NewTicker(flushEvery), time.NewTicker(heartbeatEvery)
 	defer flush.Stop()
 	defer heartbeat.Stop()
-	if h.options.PolicyFile != nil {
+	if h.options.PolicyFile != nil || h.options.Policies != nil {
 		go h.followFiles(ctx)
 	}
 	for {
@@ -97,10 +99,10 @@ func (h *Hub) followFiles(ctx context.Context) {
 	defer ticker.Stop()
 	problem := ""
 	for {
-		err := h.ReadFiles(ctx)
+		err := errors.Join(h.ReadFiles(ctx), h.ReadPolicies(ctx))
 		if next := errorText(err); next != problem && ctx.Err() == nil {
 			if problem = next; err != nil {
-				log.Printf("cannot read the policy files of the boxes: %v", err)
+				log.Printf("cannot read the policies of the Box Operator: %v", err)
 			}
 		}
 		select {
@@ -120,6 +122,9 @@ func errorText(err error) string {
 
 // ReadFiles keeps the files that it has when one cannot be read.
 func (h *Hub) ReadFiles(ctx context.Context) error {
+	if h.options.PolicyFile == nil {
+		return nil
+	}
 	h.mu.Lock()
 	boxes := h.fleet.RealBoxes()
 	h.mu.Unlock()
@@ -139,6 +144,21 @@ func (h *Hub) ReadFiles(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.fleet.SetFiles(written)
+	return nil
+}
+
+// ReadPolicies keeps the policies that it has when the cluster cannot be read.
+func (h *Hub) ReadPolicies(ctx context.Context) error {
+	if h.options.Policies == nil {
+		return nil
+	}
+	policies, err := h.options.Policies(ctx)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fleet.SetPolicies(policies)
 	return nil
 }
 
