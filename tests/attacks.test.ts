@@ -40,6 +40,14 @@ describe("the attacks", () => {
     expect(new Set(ATTEMPTS.map(({ id }) => id)).size).toBe(ATTEMPTS.length)
   })
 
+  it("says each attack in three sentences at most", () => {
+    for (const { name, plain } of ATTACKS) {
+      const sentences = plain.split(/(?<=\.)\s+/)
+      expect(sentences.length, name).toBeGreaterThanOrEqual(2)
+      expect(sentences.length, name).toBeLessThanOrEqual(3)
+    }
+  })
+
   it("reads the baseline as a copy on Kubernetes did", () => {
     expect(outcomes(BASE)).toMatchObject({
       "pixelleak/github": "through dev_requests",

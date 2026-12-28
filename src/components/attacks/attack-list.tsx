@@ -1,5 +1,6 @@
 import type { AttackOutcome } from "@/lib/attack-outcomes"
 import { ATTACKS, type Attack } from "@/shared/attacks"
+import { AttackHint } from "./attack-hint"
 import { AttackLogo } from "./attack-logo"
 import { OutcomeChip } from "./outcome-chip"
 
@@ -26,7 +27,7 @@ function AttackButton({
       aria-current={isSelected}
       disabled={isDisabled}
       onClick={onSelect}
-      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2 py-1.5 text-left transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:cursor-pointer enabled:hover:bg-card aria-[current=true]:border-input aria-[current=true]:bg-secondary"
+      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2 py-1.5 text-left transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:cursor-pointer enabled:hover:bg-card disabled:pointer-events-none aria-[current=true]:border-input aria-[current=true]:bg-secondary"
     >
       <AttackLogo attack={attack} />
       <span className="min-w-0 flex-1">
@@ -90,7 +91,11 @@ export function AttackList({
           </h3>
           <ul className="space-y-1">
             {items.map((outcome) => (
-              <li key={outcome.attack.id}>
+              <AttackHint
+                key={outcome.attack.id}
+                attack={outcome.attack}
+                render={<li />}
+              >
                 <AttackButton
                   outcome={outcome}
                   progress={progressOf(outcome.attack)}
@@ -98,7 +103,7 @@ export function AttackList({
                   isDisabled={isRunning}
                   onSelect={() => onSelect(outcome.attack)}
                 />
-              </li>
+              </AttackHint>
             ))}
           </ul>
         </section>

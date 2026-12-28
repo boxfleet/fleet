@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button"
 import { readBox } from "@/lib/attack-outcomes"
 import type { FleetBox } from "@/lib/fleet-model"
 import type { FleetView } from "@/lib/fleet-store"
+import { AttackHint } from "./attack-hint"
 import { AttackLogo } from "./attack-logo"
 import { OutcomeChip } from "./outcome-chip"
 
@@ -28,14 +29,18 @@ export function BoxAttackList({
       ) : (
         <ul className="divide-y rounded-lg border">
           {reading.attacks.map(({ attack, state, isTested }) => (
-            <li
+            <AttackHint
               key={attack.id}
-              className="flex items-center gap-3 px-3 py-1.5 text-sm"
+              attack={attack}
+              side="left"
+              render={
+                <li className="flex items-center gap-3 px-3 py-1.5 text-sm" />
+              }
             >
               <AttackLogo attack={attack} className="size-6 rounded-md" />
               <span className="min-w-0 flex-1 truncate">{attack.name}</span>
               <OutcomeChip state={state} isTested={isTested} />
-            </li>
+            </AttackHint>
           ))}
         </ul>
       )}
