@@ -34,6 +34,7 @@ import { AttackList } from "./attack-list"
 import { AttackStage } from "./attack-stage"
 import { AttackSteps } from "./attack-steps"
 import { CloseGap } from "./close-gap"
+import { FixAll } from "./fix-all"
 import { PlayControls } from "./play-controls"
 import { PodSteps } from "./pod-steps"
 
@@ -133,6 +134,7 @@ function BoxAttacks({
   const [run, setRun] = useState<Run>()
   const [replay, setReplay] = useState<Playback>()
   const [isStarting, setStarting] = useState(false)
+  const [only, setOnly] = useState<string>()
 
   const reading = readBox(box, view)
   const withDraft = draft && readBox(box, view, draft)
@@ -154,7 +156,7 @@ function BoxAttacks({
   const touched = attacksOf(draft)
   const order =
     copy?.rule === undefined
-      ? ATTACKS
+      ? ATTACKS.filter(({ id }) => !only || id === only)
       : [
           ...touched.filter((attack) => attack === selected),
           ...touched.filter((attack) => attack !== selected),
@@ -177,7 +179,8 @@ function BoxAttacks({
       shown.copy?.id !== copy.id
     if (isLost || moment?.phase === "done") {
       setRun(undefined)
-      if (!isLost && !copy.rule)
+      setOnly(undefined)
+      if (!isLost && !copy.rule && !only)
         setPicked(
           outcomes.find(({ state }) => state === "through")?.attack.id ??
             selected.id
@@ -222,7 +225,8 @@ function BoxAttacks({
   const cannotCopy = whyNoCopy(view, box)
   const canCopy = !cannotCopy && !active && !isStarting
 
-  async function attack(rule?: GapRule) {
+  async function attack(rule?: GapRule, one?: Attack) {
+    setOnly(one?.id)
     setStarting(true)
     try {
       await startCopy(box.name, rule?.id)
@@ -270,6 +274,15 @@ function BoxAttacks({
   const isOld =
     isAboutThis && latest?.state === "done" && !isTested && !isRunning
   const desired = desiredOf(view)
+  const gaps = isLogOnly
+    ? []
+    : [
+        ...new Set(
+          reading.attacks.flatMap(({ steps }) =>
+            steps.filter(isGap).flatMap(({ attempt }) => attempt.rule ?? [])
+          )
+        ),
+      ]
 
   return (
     <>
@@ -313,6 +326,11 @@ function BoxAttacks({
             run={isRunning ? { moment, count: order.length } : undefined}
             now={view.now}
           />
+          {view.guards && !box.simulated && !isRunning && gaps.length > 1 && (
+            <div className="mt-2 px-2">
+              <FixAll box={box} rules={gaps} guards={view.guards} />
+            </div>
+          )}
           <AttackList
             outcomes={shown.attacks}
             selected={current}
@@ -382,17 +400,30 @@ function BoxAttacks({
                       canStep={now.phase === "attack"}
                     />
                   ) : (
-                    <Button
-                      variant="secondary"
-                      disabled={!canCopy}
-                      title={cannotCopy}
-                      onClick={() => {
-                        setDraft(undefined)
-                        attack()
-                      }}
-                    >
-                      Attack a new copy
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="secondary"
+                        disabled={!canCopy}
+                        title={cannotCopy}
+                        onClick={() => {
+                          setDraft(undefined)
+                          attack()
+                        }}
+                      >
+                        Attack a new copy
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={!canCopy}
+                        title={cannotCopy}
+                        onClick={() => {
+                          setDraft(undefined)
+                          attack(undefined, current)
+                        }}
+                      >
+                        Only this attack
+                      </Button>
+                    </div>
                   )
                 }
               />
@@ -401,7 +432,9 @@ function BoxAttacks({
                 agent={box.name}
                 reason={cannotCopy}
                 isDisabled={!canCopy}
+                one={current.name}
                 onAttack={() => attack()}
+                onOne={() => attack(undefined, current)}
               />
             )}
           </AttackStage>
@@ -559,12 +592,17 @@ const Invitation = ({
   agent,
   reason,
   isDisabled,
+  one,
   onAttack,
+  onOne,
 }: {
   agent: string
   reason: string | undefined
   isDisabled: boolean
+  /** The name of the attack that the list shows now. */
+  one: string
   onAttack: () => void
+  onOne: () => void
 }) => (
   <div className="absolute top-1/2 left-[46%] w-[min(26rem,50%)] -translate-y-1/2">
     <h3 className="text-2xl leading-tight font-semibold wide">
@@ -582,8 +620,18 @@ const Invitation = ({
     >
       Attack a copy of {agent}
     </Button>
+    <Button
+      size="lg"
+      variant="secondary"
+      disabled={isDisabled}
+      onClick={onOne}
+      className="mt-2 h-auto min-h-10 max-w-full px-4 py-2 text-left whitespace-normal"
+    >
+      Attack with only {one}
+    </Button>
     <p className="mt-3 text-xs text-muted-foreground">
-      {reason ?? "The copy takes a few seconds. The real agent keeps working."}
+      {reason ??
+        "The copy takes a few seconds and tests each attack. The real agent keeps working."}
     </p>
   </div>
 )
