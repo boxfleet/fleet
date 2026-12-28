@@ -175,6 +175,8 @@ const isSame = (a: Moment, b: Moment) =>
   Math.floor(a.clone * 50) === Math.floor(b.clone * 50) &&
   a.fence > 0.85 === b.fence > 0.85
 
+const AWAY_MS = 1_000
+
 const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /** The clock of the play. It waits at `limit` until the cluster reports the next stage. */
@@ -262,7 +264,9 @@ export class Playback {
 
   private tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick)
-    const passed = this.isPaused ? 0 : Math.min(100, now - (this.last ?? now))
+    const gap = now - (this.last ?? now)
+    // A browser draws no frame for a tab that nobody sees, so a long gap is time the play missed.
+    const passed = this.isPaused ? 0 : gap > AWAY_MS ? gap : Math.min(100, gap)
     this.last = now
     this.clock = Math.min(
       this.isSkipping ? Infinity : this.clock + passed,

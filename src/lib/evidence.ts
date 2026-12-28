@@ -5,7 +5,7 @@ import { isBlockableProgram, programBlock } from "@/shared/policy"
 import { serviceOf, type Service } from "@/shared/services"
 import { TREND_MINUTES } from "@/shared/trend"
 import type { BoxRun, Finding, Revision } from "@/shared/types"
-import type { FleetBox } from "./fleet-model"
+import { loadedBy, type FleetBox } from "./fleet-model"
 import type { FleetView } from "./fleet-store"
 
 type Evidence = Pick<FleetView, "findings" | "sensors" | "revisions" | "now">
@@ -130,7 +130,7 @@ export type ProgramState =
 
 export function programStateOf(
   { program, ...finding }: Finding,
-  { revisions }: Pick<Evidence, "revisions">,
+  known: Pick<FleetView, "revisions"> & Partial<Pick<FleetView, "boxPolicies">>,
   boxes: FleetBox[]
 ): ProgramState {
   if (!program || !isBlockableProgram(program))
@@ -142,10 +142,10 @@ export function programStateOf(
       return undefined
     }
   }
-  const block = blockIn(revisions.at(-1))
+  const block = blockIn(known.revisions.at(-1))
   if (!block) return { kind: "open", program }
   const run = runOf(finding, boxes)?.run
-  const loaded = run && revisions.find((revision) => evidenceOf(run, revision))
+  const loaded = run && loadedBy(known, run)
   return {
     kind: "blocked",
     program,

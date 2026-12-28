@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,6 +15,8 @@ const (
 	maxPolicy = 256 << 10
 	maxReason = 1000
 )
+
+var clusterName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
 
 func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
 	if err := requireLocalCaller(r); err != nil {
@@ -51,6 +54,8 @@ func (h *Hub) control(w http.ResponseWriter, r *http.Request) error {
 		return h.recordWayIn(w, r)
 	case "POST /api/policy":
 		return h.changePolicy(w, r, replaceBase)
+	case "POST /api/guards":
+		return h.setGuard(w, r)
 	case "POST " + draftPath, "POST " + replayPath:
 		return h.advisor.serve(w, r)
 	}
@@ -170,6 +175,51 @@ func (h *Hub) changePolicy(
 		return err
 	}
 	return send(w, http.StatusCreated, revision)
+}
+
+// setGuard gives a known rule to the boxes and namespaces of the request, and to no other. A box
+// that does not exist yet gets the rule when it starts.
+func (h *Hub) setGuard(w http.ResponseWriter, r *http.Request) error {
+	const usage = "Send `rule`, the ID of a known rule, its `text`, and the `boxes` and `namespaces` that get it."
+	if h.options.ReadOnly {
+		return &httpError{http.StatusForbidden, "This hub is read-only."}
+	}
+	if h.options.Guards == nil {
+		return conflict("This hub writes no BoxPolicy, so a rule reaches every box. Start it with `-box-policy`.")
+	}
+	body, err := readJSON[struct {
+		Rule       string          `json:"rule"`
+		Text       string          `json:"text"`
+		Boxes      []policy.BoxRef `json:"boxes"`
+		Namespaces []string        `json:"namespaces"`
+	}](w, r, usage)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(gapRules, body.Rule) || len(body.Text) > maxPolicy ||
+		!strings.Contains(body.Text, `@id("`+body.Rule+`")`) {
+		return badRequest(usage)
+	}
+	if !policy.CanGuard(body.Text) {
+		return badRequest("A rule for some boxes can only forbid.")
+	}
+	names := slices.Clone(body.Namespaces)
+	for _, box := range body.Boxes {
+		names = append(names, box.Namespace, box.Name)
+	}
+	if slices.ContainsFunc(names, func(name string) bool { return !clusterName.MatchString(name) }) {
+		return badRequest("A box and a namespace have a Kubernetes name: small letters, digits, `-` and `.`.")
+	}
+	err = h.options.Guards.Set(r.Context(), body.Rule, body.Text, body.Boxes, body.Namespaces)
+	// A failure can leave one of the two policies of the rule written, so the page gets them also then.
+	guards := h.options.Guards.All()
+	h.mu.Lock()
+	h.fleet.SetGuards(guards)
+	h.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return send(w, http.StatusOK, map[string]any{"guards": guards})
 }
 
 // changeHosts reads a list of hosts and names the change after them.

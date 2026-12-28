@@ -102,44 +102,60 @@ func (s *BoxPolicySource) apply(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	revision := s.Current()
+	// The text goes in with no change: a box reports the digest of the text it loaded, and the
+	// hub compares that digest with the revision's.
+	return s.cluster.applyPolicy(ctx, boxPolicyAPI, s.name, map[string]string{
+		"strands-fleet/revision": strconv.Itoa(revision.Rev),
+		"strands-fleet/digest":   revision.Digest,
+		"strands-fleet/note":     revision.Note,
+	}, map[string]any{"policy": revision.Text})
+}
+
+func (c *Cluster) applyPolicy(ctx context.Context, api, name string, annotations map[string]string, spec map[string]any) error {
 	body, err := json.Marshal(map[string]any{
-		"apiVersion": boxPolicyAPI,
+		"apiVersion": api,
 		"kind":       "BoxPolicy",
-		"metadata": map[string]any{
-			"name": s.name,
-			"annotations": map[string]string{
-				"strands-fleet/revision": strconv.Itoa(revision.Rev),
-				"strands-fleet/digest":   revision.Digest,
-				"strands-fleet/note":     revision.Note,
-			},
-		},
-		// The text goes in with no change: a box reports the digest of the text it loaded, and the
-		// hub compares that digest with the revision's.
-		"spec": map[string]any{"policy": revision.Text},
+		"metadata":   map[string]any{"name": name, "annotations": annotations},
+		"spec":       spec,
 	})
 	if err != nil {
 		return err
 	}
 	target := fmt.Sprintf("%s/apis/%s/boxpolicies/%s?fieldManager=%s&force=true",
-		s.cluster.URL, boxPolicyAPI, url.PathEscape(s.name), fieldManager)
-	request, err := http.NewRequestWithContext(ctx, http.MethodPatch, target, bytes.NewReader(body))
+		c.URL, api, url.PathEscape(name), fieldManager)
+	return c.send(ctx, http.MethodPatch, target, "application/apply-patch+yaml", body, "apply BoxPolicy "+name)
+}
+
+// deletePolicy is done when the policy is not there.
+func (c *Cluster) deletePolicy(ctx context.Context, api, name string) error {
+	target := fmt.Sprintf("%s/apis/%s/boxpolicies/%s", c.URL, api, url.PathEscape(name))
+	return c.send(ctx, http.MethodDelete, target, "", nil, "delete BoxPolicy "+name)
+}
+
+func (c *Cluster) send(ctx context.Context, method, target, contentType string, body []byte, doing string) error {
+	request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
-	token, err := s.cluster.Token()
+	token, err := c.Token()
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Content-Type", "application/apply-patch+yaml")
-	response, err := s.cluster.Client.Do(request)
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	response, err := c.Client.Do(request)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = response.Body.Close() }()
+	if method == http.MethodDelete && response.StatusCode == http.StatusNotFound {
+		return nil
+	}
 	if response.StatusCode/100 != 2 {
 		reason, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorText))
-		return fmt.Errorf("apply BoxPolicy %s: %s: %s", s.name, response.Status, strings.TrimSpace(string(reason)))
+		return fmt.Errorf("%s: %s: %s", doing, response.Status, strings.TrimSpace(string(reason)))
 	}
 	_, _ = io.Copy(io.Discard, response.Body)
 	return nil

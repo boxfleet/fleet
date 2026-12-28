@@ -1,5 +1,6 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
+import { Check } from "lucide-react"
 
 const Menu = MenuPrimitive.Root
 const MenuTrigger = MenuPrimitive.Trigger
@@ -57,4 +58,36 @@ function MenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
   )
 }
 
-export { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuTrigger }
+function MenuCheckboxItem({
+  className,
+  children,
+  ...props
+}: MenuPrimitive.CheckboxItem.Props) {
+  return (
+    <MenuPrimitive.CheckboxItem
+      data-slot="menu-checkbox-item"
+      className={cn(
+        "flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-highlighted:bg-accent data-disabled:opacity-50",
+        className
+      )}
+      {...props}
+    >
+      <span className="grid size-4 shrink-0 place-items-center rounded-sm border border-foreground/30">
+        <MenuPrimitive.CheckboxItemIndicator>
+          <Check aria-hidden className="size-3" strokeWidth={3} />
+        </MenuPrimitive.CheckboxItemIndicator>
+      </span>
+      {children}
+    </MenuPrimitive.CheckboxItem>
+  )
+}
+
+export {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuGroup,
+  MenuItem,
+  MenuLabel,
+  MenuTrigger,
+}

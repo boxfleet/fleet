@@ -1,4 +1,4 @@
-import { coverageOf, type Coverage } from "@/shared/coverage"
+import { coverageOf, evidenceOf, type Coverage } from "@/shared/coverage"
 import { serviceOf, type Service } from "@/shared/services"
 import type { AgentKind, BoxRun, Decision, Revision } from "@/shared/types"
 import type { FleetView } from "./fleet-store"
@@ -27,11 +27,27 @@ export interface Destination {
 export const desiredOf = (view: FleetView): Revision | undefined =>
   view.revisions.at(-1)
 
+type Policies = Pick<FleetView, "revisions"> &
+  Partial<Pick<FleetView, "boxPolicies">>
+
+/** The policy that a box must load. A guard gives a box more rules than the newest revision has. */
+export const desiredFor = (
+  { revisions, boxPolicies }: Policies,
+  boxName: string
+): Revision | undefined => boxPolicies?.get(boxName) ?? revisions.at(-1)
+
+/** The policy that a run proves it loaded: the policy of its box, or a revision. */
+export function loadedBy(known: Policies, run: BoxRun): Revision | undefined {
+  const own = known.boxPolicies?.get(run.boxName)
+  return own && evidenceOf(run, own)
+    ? own
+    : known.revisions.findLast((revision) => evidenceOf(run, revision))
+}
+
 export const nameOf = (view: FleetView, boxName: string): string =>
   view.profiles.get(boxName)?.name ?? boxName
 
 export function boxesOf(view: FleetView): FleetBox[] {
-  const desired = desiredOf(view)
   const boxes = [...view.runs.values()].map((run) => {
     const profile = view.profiles.get(run.boxName)
     return {
@@ -40,7 +56,7 @@ export function boxesOf(view: FleetView): FleetBox[] {
       agent: profile?.agent ?? "custom",
       group: profile?.group ?? "Unassigned",
       simulated: profile?.simulated ?? false,
-      coverage: coverageOf(run, desired, view.now),
+      coverage: coverageOf(run, desiredFor(view, run.boxName), view.now),
     } satisfies FleetBox
   })
   return boxes.sort(

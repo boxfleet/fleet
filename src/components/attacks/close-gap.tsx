@@ -5,9 +5,19 @@ import { toast } from "sonner"
 import { Highlighted } from "@/components/fleet/policy-code"
 import { Button } from "@/components/ui/button"
 import { attacksOf, type Reading } from "@/lib/attack-outcomes"
-import { publishPolicy } from "@/lib/fleet-store"
+import type { FleetBox } from "@/lib/fleet-model"
+import { publishGuard, publishPolicy } from "@/lib/fleet-store"
+import {
+  describeReach,
+  isNowhere,
+  reaches,
+  reachOf,
+  refOf,
+  type Reach,
+} from "@/lib/guards"
 import { withRule, type GapRule } from "@/shared/attacks"
-import type { Revision } from "@/shared/types"
+import type { Guard, Revision } from "@/shared/types"
+import { PublishMenu } from "./publish-menu"
 
 const joined = new Intl.ListFormat("en")
 
@@ -17,7 +27,9 @@ export function CloseGap({
   attackId,
   reading,
   desired,
+  box,
   agents,
+  guards,
   canTest,
   onTest,
   onClose,
@@ -26,36 +38,59 @@ export function CloseGap({
   attackId: string
   /** What the box does with this rule. */
   reading: Reading
+  /** The newest revision of the fleet policy. */
   desired: Revision
-  agents: number
+  box: FleetBox
+  agents: FleetBox[]
+  /** `undefined` when the hub can give a rule to all agents only. */
+  guards: Guard[] | undefined
   canTest: boolean
   onTest: () => void
   onClose: () => void
 }) {
   const [isBusy, setBusy] = useState(false)
-  const isPublished = desired.text.includes(`@id("${rule.id}")`)
+  const isInFleet = desired.text.includes(`@id("${rule.id}")`)
+  const reach = reachOf(guards ?? [], rule.id)
+  const isPublished = isInFleet || !isNowhere(reach)
+  const canChoose = guards !== undefined && !box.simulated
+  const real = agents.filter(({ simulated }) => !simulated)
   const isTested = reading.copy !== undefined
   const others = attacksOf(rule)
     .filter(({ id }) => id !== attackId)
     .map(({ name }) => name)
   const works = reading.work.filter(({ state }) => state === "through")
   const costs = reading.work.filter(({ state }) => state === "stopped")
-  const count = `${agents} ${agents === 1 ? "agent" : "agents"}`
+  const count = `${agents.length} ${agents.length === 1 ? "agent" : "agents"}`
 
-  async function publish() {
+  async function publish(work: () => Promise<string>) {
     setBusy(true)
     try {
-      const { rev } = await publishPolicy(
-        withRule(desired.base, rule),
-        `Close a gap: ${rule.title}`
-      )
-      toast(`Policy r${rev} published. Each box loads it and reports back.`)
+      toast(await work())
     } catch (error) {
       toast.error((error as Error).message)
     } finally {
       setBusy(false)
     }
   }
+
+  const toAll = () =>
+    publish(async () => {
+      const { rev } = await publishPolicy(
+        withRule(desired.base, rule),
+        `Close a gap: ${rule.title}`
+      )
+      // The fleet policy has the rule now, and a guard would give it to a box a second time.
+      if (!isNowhere(reach)) await publishGuard(rule, [], [])
+      return `Policy r${rev} published. Each box loads it and reports back.`
+    })
+
+  const toSome = (next: Reach) =>
+    publish(async () => {
+      await publishGuard(rule, next.boxes, next.namespaces)
+      return isNowhere(next)
+        ? "No agent has the rule now."
+        : `Published to ${describeReach(next)}. Each box loads it and reports back.`
+    })
 
   return (
     <section
@@ -72,11 +107,13 @@ export function CloseGap({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isPublished ? (
+          {isPublished && (
             <span className="flex items-center gap-1.5 text-sm font-semibold text-good">
-              <Check aria-hidden className="size-4" /> Published to {count}
+              <Check aria-hidden className="size-4" /> Published to{" "}
+              {isInFleet ? count : describeReach(reach)}
             </span>
-          ) : (
+          )}
+          {!isInFleet && (
             <>
               <Button
                 size="lg"
@@ -86,10 +123,30 @@ export function CloseGap({
               >
                 {isTested ? "Test again" : "Attack a copy with this rule"}
               </Button>
-              {isTested && (
-                <Button size="lg" disabled={isBusy} onClick={publish}>
+              {isTested && !canChoose && (
+                <Button size="lg" disabled={isBusy} onClick={toAll}>
                   Publish to {count}
                 </Button>
+              )}
+              {isTested && canChoose && !reaches(reach, refOf(box)) && (
+                <Button
+                  size="lg"
+                  disabled={isBusy}
+                  onClick={() =>
+                    toSome({ ...reach, boxes: [...reach.boxes, refOf(box)] })
+                  }
+                >
+                  Publish to {box.name}
+                </Button>
+              )}
+              {canChoose && (isTested || isPublished) && (
+                <PublishMenu
+                  agents={real}
+                  reach={reach}
+                  isDisabled={isBusy}
+                  onAll={toAll}
+                  onSome={toSome}
+                />
               )}
             </>
           )}

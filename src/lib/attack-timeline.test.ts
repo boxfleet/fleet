@@ -85,6 +85,24 @@ describe("the clock", () => {
     expect(playback.getMoment().phase).toBe("done")
   })
 
+  it("plays on while nobody sees the tab", () => {
+    const playback = new Playback()
+    playback.subscribe(() => {})
+    playback.follow(ATTACKS, Infinity)
+    run(100)
+    frame?.((now += totalOf(ATTACKS)))
+    expect(playback.getMoment().phase).toBe("done")
+  })
+
+  it("does not pass the cluster while nobody sees the tab", () => {
+    const playback = new Playback()
+    playback.subscribe(() => {})
+    playback.follow([], limitOf({ state: "running", stage: "job_created" }))
+    run(100)
+    frame?.((now += 60_000))
+    expect(playback.getMoment().phase).toBe("clone")
+  })
+
   it("skips to the result, but not before there is one", () => {
     const playback = new Playback()
     playback.subscribe(() => {})

@@ -17,6 +17,7 @@ import {
   destinationIdOf,
   nameOf,
   destinationsOf,
+  desiredFor,
   desiredOf,
   summaryOf,
   type FleetBox,
@@ -144,7 +145,7 @@ function BoxDetail({
   onAttacks: Props["onAttacks"]
 }) {
   const { run } = box
-  const desired = desiredOf(view)
+  const desired = desiredFor(view, run.boxName)
   const evidence = desired && evidenceOf(run, desired)
   const findings = findingsOfRun(view, run)
   const recent = view.decisions

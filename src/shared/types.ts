@@ -197,11 +197,39 @@ interface Tests {
 
 export type CopyEvent = Pick<CopyRun, "id" | "box" | "rule">
 
+/** One Box of the Box Operator. Its namespace is the group of the box in its profile. */
+export interface BoxRef {
+  namespace: string
+  name: string
+}
+
+/** A rule that only some boxes have. The Box Operator adds it to their policy files. */
+export interface Guard {
+  /** The name of the BoxPolicy that carries the rule. */
+  name: string
+  rule: string
+  text: string
+  boxes?: BoxRef[]
+  namespaces?: string[]
+}
+
+/** The policy that one box must load: the newest revision, then the guards of the box. */
+export interface BoxPolicy extends Revision {
+  box: string
+}
+
+/** Only a hub that writes its policy to the Box Operator has these. A delta has them only when they changed. */
+interface Guarding {
+  guards?: Guard[]
+  /** The boxes that a guard reaches. Every other box must load the newest revision. */
+  boxPolicies?: BoxPolicy[]
+}
+
 /** The latest copy of a box and its latest copy with a draft rule stay apart. A box name has no space. */
 export const copyKey = ({ box, rule }: Pick<CopyRun, "box" | "rule">) =>
   rule ? `draft ${box}` : box
 
-export interface FleetSnapshot extends Tests {
+export interface FleetSnapshot extends Tests, Guarding {
   now: number
   runs: BoxRun[]
   profiles: BoxProfile[]
@@ -216,7 +244,7 @@ export interface FleetSnapshot extends Tests {
   sensors?: Sensor[]
 }
 
-export interface FleetDelta extends Tests {
+export interface FleetDelta extends Tests, Guarding {
   now: number
   runs: BoxRun[]
   removedRuns: string[]

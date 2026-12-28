@@ -74,6 +74,11 @@ its own network, or set `HUB_READ_ONLY=true`.
 (`box.strandsagents.com/v1alpha1`), with the service account of its pod. The operator loads the policy into each
 running box that names it. See [`examples/box-operator`](../examples/box-operator/README.md).
 
+With the same setting, `GuardStore` gives a rule to some boxes only. `POST /api/guards` takes the ID and the text of
+a known rule, with the `boxes` (`namespace` and `name`) and the `namespaces` that get it. The hub writes them to the
+guards `<name>-<rule>-boxes` and `<name>-<rule>-namespaces` (`v1alpha2`), keeps them in `guards.json`, and deletes a
+guard that reaches nothing. The fleet policy does not change.
+
 ## Network evidence
 
 Box says what it decided. Box Sensor, which runs on each Kubernetes node, says what happened on the network. It

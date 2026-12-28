@@ -11,7 +11,8 @@ metadata:
   name: fleet-hub
   namespace: fleet
 ---
-# The hub can change one policy and nothing else in the cluster.
+# The hub can change policies and nothing else in the cluster. Beside "fleet" it writes one or two
+# policies for each rule that only some agents get, so the rule cannot name them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -19,12 +20,7 @@ metadata:
 rules:
   - apiGroups: ["box.strandsagents.com"]
     resources: ["boxpolicies"]
-    resourceNames: ["fleet"]
-    verbs: ["get", "patch"]
-  # A create request carries no name that resourceNames can match.
-  - apiGroups: ["box.strandsagents.com"]
-    resources: ["boxpolicies"]
-    verbs: ["create"]
+    verbs: ["get", "create", "patch", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

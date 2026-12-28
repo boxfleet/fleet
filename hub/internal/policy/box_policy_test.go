@@ -18,7 +18,16 @@ type appliedPolicy struct {
 		Name        string
 		Annotations map[string]string
 	}
-	Spec struct{ Policy string }
+	Spec struct {
+		Policy            string
+		Boxes             []BoxRef
+		NamespaceSelector struct {
+			MatchExpressions []struct {
+				Key, Operator string
+				Values        []string
+			}
+		}
+	}
 }
 
 type fakeCluster struct {

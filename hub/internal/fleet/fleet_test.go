@@ -330,3 +330,31 @@ func TestBoundsWhatAnAgentCanMakeTheHubRemember(t *testing.T) {
 	assert.Equal(t, "h2099.test", snapshot.Decisions[399].Host)
 	assert.Len(t, f.Recorded(), 2_100, "a policy test covers more than a snapshot shows")
 }
+
+func TestADeltaHasTheGuardsWhenAGuardAProfileOrTheRevisionChanges(t *testing.T) {
+	f, _ := newFleet()
+	f.Publish(policy.Revision{Rev: 1, Text: "first\n"})
+	f.TakeDelta()
+
+	f.SetGuards([]policy.Guard{{Name: "fleet-a-namespaces", Text: "guard", Namespaces: []string{"research"}}})
+	delta, _ := f.TakeDelta()
+	assert.Len(t, delta.Guards, 1)
+	assert.NotNil(t, delta.BoxPolicies)
+	assert.Empty(t, delta.BoxPolicies)
+
+	f.Register(fleet.Profile{BoxName: "box-1", Name: "atlas", Group: "research"})
+	f.Register(fleet.Profile{BoxName: "box-2", Name: "echo", Group: "support"})
+	f.Register(fleet.Profile{BoxName: "box-3", Name: "sim", Group: "research", Simulated: true})
+	delta, _ = f.TakeDelta()
+	require.Len(t, delta.BoxPolicies, 1)
+	assert.Equal(t, "box-1", delta.BoxPolicies[0].Box)
+	assert.Equal(t, "first\n\nguard", delta.BoxPolicies[0].Text)
+
+	f.Publish(policy.Revision{Rev: 2, Text: "second\n"})
+	delta, _ = f.TakeDelta()
+	require.Len(t, delta.BoxPolicies, 1)
+	assert.Equal(t, "second\n\nguard", delta.BoxPolicies[0].Text)
+
+	delta, _ = f.TakeDelta()
+	assert.Nil(t, delta.Guards, "a delta with no such change leaves them out")
+}

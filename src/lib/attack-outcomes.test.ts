@@ -86,6 +86,16 @@ describe("the attacks on a box", () => {
     expect(reading.attacks.some(({ isTested }) => isTested)).toBe(false)
   })
 
+  it("follow the policy of a box that a guard reaches", () => {
+    const guarded = revision(FILES, 2)
+    const boxPolicies = new Map([["id-1", guarded]])
+    const reading = read(boxWith(guarded), { ...known, boxPolicies })
+    expect(reading.hasRule("no_files")).toBe(true)
+    expect(
+      read(boxWith(open), { ...known, boxPolicies }).hasRule("no_files")
+    ).toBe(false)
+  })
+
   it("stop at the first stopped step, and keep their other ways out", () => {
     const files = revision(FILES)
     const reading = read(boxWith(files), { ...known, revisions: [files] })
