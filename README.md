@@ -1,4 +1,4 @@
-# Strands Fleet
+# <img src="public/logo.svg" alt="" width="36" align="top"> Strands Fleet
 
 A live view of a fleet of [Strands Box](https://github.com/strands-agents/box) sandboxes: what each agent
 calls, what its policy denies, and which boxes have loaded the current policy. It needs no operator. Boxes

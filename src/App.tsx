@@ -36,7 +36,7 @@ import { flowsOf } from "@/lib/flows"
 import { castOf, useStory } from "@/lib/story"
 import { cn } from "@/lib/utils"
 import { TREND_MINUTES, totalAt } from "@/shared/trend"
-import { MANAGE } from "@/lib/base"
+import { at, MANAGE } from "@/lib/base"
 
 const FleetScene = lazy(() => import("@/components/scene/fleet-scene"))
 
@@ -167,7 +167,10 @@ export default function App() {
       className="flex min-h-dvh flex-col gap-0 lg:h-dvh"
     >
       <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-3 sm:px-6">
-        <h1 className="text-lg font-semibold wide">Strands Fleet</h1>
+        <h1 className="flex items-center gap-2 text-lg font-semibold wide">
+          <img src={at("/logo.svg")} alt="" className="size-7" />
+          Strands Fleet
+        </h1>
         <TabsList className="max-w-full [scrollbar-width:none] justify-start overflow-x-auto">
           <TabsTrigger value="live">Live</TabsTrigger>
           <TabsTrigger value="blocked">
@@ -419,6 +422,7 @@ function Empty({ connected }: { connected: boolean }) {
   return (
     <main className="grid flex-1 place-items-center px-6">
       <div className="max-w-xl space-y-3">
+        <img src={at("/logo.svg")} alt="" className="size-14" />
         <h2 className="text-2xl font-semibold wide">
           {connected ? "No box reports yet" : "Connecting to the hub"}
         </h2>
