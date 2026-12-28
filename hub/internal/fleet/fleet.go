@@ -3,6 +3,7 @@ package fleet
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -92,6 +93,7 @@ type Fleet struct {
 	copyable       []string
 	testableWayIns []string
 	guards         []policy.Guard
+	policyFiles    map[policy.BoxRef]string
 	guardsChanged  bool
 
 	changedRuns     *set
@@ -174,7 +176,7 @@ func (f *Fleet) Register(profile Profile) {
 	f.profiles.set(profile.BoxName, profile)
 	f.profiles.trim(maxProfiles)
 	f.changedProfiles.set(profile.BoxName, struct{}{})
-	f.guardsChanged = f.guards != nil
+	f.guardsChanged = f.hasBoxPolicies()
 }
 
 // Refuse records a refusal that the operator saw, because Box exits before it can report one.
@@ -222,7 +224,7 @@ func distinct(names []string) []string {
 func (f *Fleet) Publish(revision policy.Revision) {
 	f.revisions = append(f.revisions, revision)
 	f.newRevisions = append(f.newRevisions, revision)
-	f.guardsChanged = f.guards != nil
+	f.guardsChanged = f.hasBoxPolicies()
 }
 
 // SetGuards takes every guard. A list that is not nil says that this hub can guard.
@@ -230,21 +232,78 @@ func (f *Fleet) SetGuards(guards []policy.Guard) {
 	f.guards, f.guardsChanged = guards, true
 }
 
+// SetFiles takes the policy file that the Box Operator wrote for each box. A map that is not nil
+// says that this hub reads them.
+func (f *Fleet) SetFiles(written map[policy.BoxRef]string) {
+	if f.policyFiles != nil && maps.Equal(f.policyFiles, written) {
+		return
+	}
+	f.policyFiles, f.guardsChanged = written, true
+}
+
+// RealBoxes names each box as the Box Operator does: its namespace, which is its group here, and
+// its name.
+func (f *Fleet) RealBoxes() []policy.BoxRef {
+	boxes := []policy.BoxRef{}
+	for _, profile := range f.profiles.values() {
+		if !profile.Simulated {
+			boxes = append(boxes, boxOf(profile))
+		}
+	}
+	return boxes
+}
+
+func boxOf(profile Profile) policy.BoxRef {
+	return policy.BoxRef{Namespace: profile.Group, Name: profile.Name}
+}
+
+func (f *Fleet) hasBoxPolicies() bool { return f.guards != nil || f.policyFiles != nil }
+
 // boxPolicies never returns nil, because a delta leaves out a nil list.
 func (f *Fleet) boxPolicies() []BoxPolicy {
 	policies := []BoxPolicy{}
-	if len(f.guards) == 0 || len(f.revisions) == 0 {
+	if len(f.revisions) == 0 {
 		return policies
 	}
 	newest := f.revisions[len(f.revisions)-1]
 	for _, profile := range f.profiles.values() {
-		// The Box Operator names a box by its namespace, which is its group here, and its name.
-		box := policy.BoxRef{Namespace: profile.Group, Name: profile.Name}
-		if wanted, ok := policy.ForBox(newest, f.guards, box); ok && !profile.Simulated {
+		if profile.Simulated {
+			continue
+		}
+		if wanted, ok := f.wanted(newest, boxOf(profile)); ok {
 			policies = append(policies, BoxPolicy{Box: profile.BoxName, Revision: wanted})
 		}
 	}
 	return policies
+}
+
+// wanted is the policy that a box must load, and false when that is the newest revision as it is.
+// The file of the Box Operator decides, because the operator also gives a box the policies and
+// guards that this hub did not write.
+func (f *Fleet) wanted(newest policy.Revision, box policy.BoxRef) (policy.Revision, bool) {
+	file, ok := f.policyFiles[box]
+	if !ok || f.holdsEarlierRevision(file, newest) {
+		return policy.ForBox(newest, f.guards, box)
+	}
+	digest := policy.DigestOf(file)
+	if digest == newest.Digest {
+		return policy.Revision{}, false
+	}
+	wanted := newest
+	wanted.Text, wanted.Base, wanted.Digest = file, file, digest
+	wanted.BlockedHosts, wanted.AllowedHosts = []string{}, []string{}
+	return wanted, true
+}
+
+// holdsEarlierRevision is true while the operator has not written the newest revision to a box
+// that has the fleet policy. Such a box must not look as if it had the policy that it must load.
+func (f *Fleet) holdsEarlierRevision(file string, newest policy.Revision) bool {
+	if strings.HasPrefix(file, newest.Text) {
+		return false
+	}
+	return slices.ContainsFunc(f.revisions, func(earlier policy.Revision) bool {
+		return strings.HasPrefix(file, earlier.Text)
+	})
 }
 
 func (f *Fleet) Snapshot() Snapshot {
@@ -267,7 +326,7 @@ func (f *Fleet) Snapshot() Snapshot {
 		TestableWayIns: f.testableWayIns,
 		Guards:         f.guards,
 	}
-	if f.guards != nil {
+	if f.hasBoxPolicies() {
 		snapshot.BoxPolicies = f.boxPolicies()
 	}
 	for _, run := range f.runs.all {

@@ -213,7 +213,7 @@ export interface Guard {
   namespaces?: string[]
 }
 
-/** The policy that one box must load: the newest revision, then the guards of the box. */
+/** The policy that one box must load. Only its text and its digest are its own. */
 export interface BoxPolicy extends Revision {
   box: string
 }
@@ -221,7 +221,10 @@ export interface BoxPolicy extends Revision {
 /** Only a hub that writes its policy to the Box Operator has these. A delta has them only when they changed. */
 interface Guarding {
   guards?: Guard[]
-  /** The boxes that a guard reaches. Every other box must load the newest revision. */
+  /**
+   * The boxes that must load another text than the newest revision: a guard reaches them, or the
+   * Box Operator gives them another policy.
+   */
   boxPolicies?: BoxPolicy[]
 }
 

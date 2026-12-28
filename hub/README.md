@@ -79,6 +79,10 @@ a known rule, with the `boxes` (`namespace` and `name`) and the `namespaces` tha
 guards `<name>-<rule>-boxes` and `<name>-<rule>-namespaces` (`v1alpha2`), keeps them in `guards.json`, and deletes a
 guard that reaches nothing. The fleet policy does not change.
 
+The Box Operator owns the policy file of each box. With the same setting, the hub reads that file from the ConfigMap
+`<agent>-box` every 10 seconds, and judges each box by it. So a box that has a guard of another tool, or that names
+another policy, counts as enforced when it loaded its file.
+
 ## Network evidence
 
 Box says what it decided. Box Sensor, which runs on each Kubernetes node, says what happened on the network. It

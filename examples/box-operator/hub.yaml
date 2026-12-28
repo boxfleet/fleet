@@ -12,7 +12,8 @@ metadata:
   namespace: fleet
 ---
 # The hub can change policies and nothing else in the cluster. Beside "fleet" it writes one or two
-# policies for each rule that only some agents get, so the rule cannot name them.
+# policies for each rule that only some agents get, so the rule cannot name them. It reads the
+# ConfigMap "<agent>-box" of each agent, which holds the policy file that the operator wrote.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -21,6 +22,9 @@ rules:
   - apiGroups: ["box.strandsagents.com"]
     resources: ["boxpolicies"]
     verbs: ["get", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

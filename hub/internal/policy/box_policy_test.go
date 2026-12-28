@@ -125,3 +125,38 @@ func TestInClusterNeedsAPod(t *testing.T) {
 	_, err := InCluster(func(string) string { return "" })
 	assert.ErrorContains(t, err, "not in a pod")
 }
+
+func TestReadsThePolicyFileThatTheOperatorWroteForABox(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer token", r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/api/v1/namespaces/research/configmaps/atlas-box":
+			_, _ = w.Write([]byte(`{"data":{"box.toml":"name = 'atlas'","policy.dw":"the file"}}`))
+		case "/api/v1/namespaces/research/configmaps/other-box":
+			_, _ = w.Write([]byte(`{"data":{"box.toml":"name = 'other'"}}`))
+		case "/api/v1/namespaces/research/configmaps/closed-box":
+			http.Error(w, "forbidden", http.StatusForbidden)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+	cluster := &Cluster{URL: api.URL, Client: api.Client(), Token: func() (string, error) { return "token", nil }}
+	read := func(name string) (string, bool, error) {
+		return cluster.PolicyFile(context.Background(), BoxRef{Namespace: "research", Name: name})
+	}
+
+	file, ok, err := read("atlas")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "the file", file)
+
+	for _, name := range []string{"gone", "other"} {
+		_, ok, err = read(name)
+		require.NoError(t, err)
+		assert.False(t, ok, name)
+	}
+
+	_, _, err = read("closed")
+	assert.ErrorContains(t, err, "read the policy file of research/closed: 403 Forbidden: forbidden")
+}
