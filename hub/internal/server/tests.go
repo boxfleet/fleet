@@ -19,6 +19,10 @@ var gapRules = []string{
 	"no_claude_file_uploads",
 	"no_outside_slack_guests",
 	"no_workflow_changes",
+	"no_build_changes_by_api",
+	"no_agent_setting_changes",
+	"only_model_calls_to_openai",
+	"no_github_deletes",
 }
 
 var copyStages = []string{"looking_up", "job_created", "setting_up", "sites_running", "attacking"}
