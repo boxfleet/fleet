@@ -184,7 +184,7 @@ spec:
             sizeLimit: 64Mi
 ---
 # Boxes send telemetry to the first port. The second port is the UI and the API, which have no login:
-# the NetworkPolicy below opens it to the Box gateway only, and the gateway asks for a login.
+# the NetworkPolicy below opens it to the Box gateway, which asks for a login, and to the script of copies.yaml.
 apiVersion: v1
 kind: Service
 metadata:
@@ -224,3 +224,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/component: gateway
+        # The script of copies.yaml, which reads the requests for an attack copy.
+        - podSelector:
+            matchLabels:
+              app: fleet-copies

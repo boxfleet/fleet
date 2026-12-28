@@ -65,6 +65,21 @@ You need a cluster that already runs the Box Operator.
    Reports manage the operator. Block `pypi.org`: in a few seconds each box shows the new revision, and
    `kubectl -n research logs atlas-0` shows `SITE pypi.org BLOCKED` from the same pod.
 
+## Attack a copy
+
+**Attack a copy** needs a script that asks the operator for the copy, because the hub has no access to the cluster.
+`copies.yaml` runs that script in a pod, so no person has to run `npm run copies`.
+
+```bash
+docker build -f Dockerfile.copies -t example.com/fleet-copies:dev .
+kind load docker-image example.com/fleet-copies:dev --name <cluster>
+kubectl apply -f examples/box-operator/copies.yaml
+```
+
+The pod can read each `Box`, create and delete a `BoxTest`, and read a ConfigMap whose name it knows. It finds the
+boxes when it starts and after each lost connection to the hub, so restart it after you add a box:
+`kubectl -n fleet rollout restart deployment/fleet-copies`.
+
 ## See the network evidence
 
 Box Sensor shows in the **Observed** tab what really left each pod, also from a program that goes around Box. No box
