@@ -10,10 +10,11 @@ You need Node 24 and Go 1.27.
 | --- | --- | --- |
 | `npm test` | Tests of the page and the TypeScript hub | |
 | `npm run typecheck` and `npm run lint` | The type check and the linter | |
+| `npm run format:check` | The Prettier format check (`npm run format` applies fixes) | |
 | `make -C hub test` | Tests of the Go hub | |
 | `make -C simulator test` | Tests of the policy simulator | Docker |
 
-The first three run on each push and pull request.
+The first four run on pushes to `main` and on pull requests.
 
 ## Pull requests
 
