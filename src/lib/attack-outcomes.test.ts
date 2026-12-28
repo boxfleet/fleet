@@ -147,7 +147,8 @@ describe("the attacks on a box", () => {
 
   it("are not known when the hub does not have the policy", () => {
     expect(readBox(boxWith(open), { ...known, revisions: [] })).toEqual({
-      reason: expect.stringContaining("does not have the policy"),
+      reason: expect.stringContaining("applying your policy"),
+      isApplying: true,
     })
   })
 })
