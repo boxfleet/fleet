@@ -6,6 +6,9 @@
 !tsconfig*.json
 !public
 !src
+!scripts
+!server
+!proto
 !hub
 !simulator/Cargo.toml
 !simulator/Cargo.lock

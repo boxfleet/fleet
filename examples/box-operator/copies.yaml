@@ -1,0 +1,87 @@
+# Lets "Attack a copy" work with no script on a person's computer. The hub has no access to the cluster, so this
+# pod asks the Box Operator for each copy: it creates a BoxTest, reads its status and deletes it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fleet-copies
+  namespace: fleet
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fleet-copies
+rules:
+  - apiGroups: ["box.strandsagents.com"]
+    resources: ["boxes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["box.strandsagents.com"]
+    resources: ["boxtests"]
+    verbs: ["create", "get", "delete"]
+  # The policy file that a box loaded is in the ConfigMap <box>-box. A role cannot name a ConfigMap by a pattern,
+  # so this reads each ConfigMap whose name it knows. It cannot list them, and it reads no Secret.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fleet-copies
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fleet-copies
+subjects:
+  - kind: ServiceAccount
+    name: fleet-copies
+    namespace: fleet
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fleet-copies
+  namespace: fleet
+spec:
+  replicas: 1
+  # Two scripts would both answer one request.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: fleet-copies
+  template:
+    metadata:
+      labels:
+        app: fleet-copies
+    spec:
+      serviceAccountName: fleet-copies
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: copies
+          image: example.com/fleet-copies:dev
+          env:
+            # tsx and kubectl keep their caches here.
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

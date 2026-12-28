@@ -3,12 +3,12 @@
  * secrets and fake sites, and shows which attacks get through the policy that the box loaded.
  * With `--box` it attacks those boxes once. Without it, it waits for the hub to ask for a copy.
  * With `--operator` the Strands Box operator of the cluster makes the copy: this script creates a BoxTest
- * and reads its status.
+ * and reads its status. With `--in-cluster` it runs in a pod of that cluster, with the account of the pod.
  */
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { isIP } from "node:net"
+import { connect, createServer, isIP, type AddressInfo } from "node:net"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { parseArgs, promisify } from "node:util"
@@ -68,11 +68,15 @@ const { values: options } = parseArgs({
     hub: { type: "string", default: "http://127.0.0.1:4318" },
     rule: { type: "string" },
     operator: { type: "boolean", default: false },
+    "in-cluster": { type: "boolean", default: false },
     json: { type: "boolean", default: false },
   },
 })
 const kubeconfig = join(root, ".box", `${options.cluster}.kubeconfig`)
+// Without a kubeconfig, kubectl in a pod uses the service account of the pod.
+const access = options["in-cluster"] ? [] : ["--kubeconfig", kubeconfig]
 const log = (message: string) => console.error(`copies: ${message}`)
+let hub = options.hub
 const run = promisify(execFile)
 
 const COPY_TIMEOUT_MS = 60_000
@@ -81,7 +85,7 @@ const INVENTED = "203.0.113."
 
 /** The separate kubeconfig keeps this script away from every other cluster of the user. */
 async function kubectl(args: string[], input?: object): Promise<string> {
-  const call = run("kubectl", ["--kubeconfig", kubeconfig, ...args], {
+  const call = run("kubectl", [...access, ...args], {
     maxBuffer: 16 * 1024 * 1024,
   })
   if (input) call.child.stdin?.end(JSON.stringify(input))
@@ -97,6 +101,7 @@ const get = async <T>(args: string[]): Promise<T> =>
   JSON.parse(await kubectl(["get", ...args, "-o", "json"])) as T
 
 async function prepareCluster() {
+  if (options["in-cluster"]) return
   mkdirSync(join(root, ".box"), { recursive: true })
   const { stdout } = await run("kind", [
     ...["get", "kubeconfig", "--name", options.cluster],
@@ -121,7 +126,7 @@ async function prepareCluster() {
 
 /** The box as the hub knows it, with the revision that it loaded. */
 async function boxOf(name: string): Promise<{ run: BoxRun; loaded: Revision }> {
-  const response = await fetch(`${options.hub}/api/fleet`)
+  const response = await fetch(`${hub}/api/fleet`)
   if (!response.ok) throw new Error(`The hub answered ${response.status}`)
   const { runs, profiles, revisions } = (await response.json()) as FleetSnapshot
   const names = profiles
@@ -511,7 +516,7 @@ async function attack(box: string) {
 }
 
 async function report(id: string, body: CopyReport) {
-  const response = await fetch(`${options.hub}/api/copies/result`, {
+  const response = await fetch(`${hub}/api/copies/result`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ id, ...body }),
@@ -578,7 +583,7 @@ async function serve() {
       const copies = await boxesInCluster()
       if (copies.length === 0) sayOnce(`finds no box in ${options.namespace}`)
       else {
-        for await (const { name, data } of hubEvents(options.hub, { copies })) {
+        for await (const { name, data } of hubEvents(hub, { copies })) {
           if (name === "snapshot")
             sayOnce(`waits for the hub, for ${copies.join(", ")}`)
           if (name === "copy") void serveCopy(data as CopyEvent)
@@ -593,8 +598,30 @@ async function serve() {
   }
 }
 
+/** The hub answers on a loopback host name only. From another pod, this gives its address such a name. */
+async function throughLoopback(address: string): Promise<string> {
+  const { hostname, port } = new URL(address)
+  const server = createServer((socket) => {
+    const upstream = connect(Number(port), hostname)
+    socket.pipe(upstream).pipe(socket)
+    const close = () => {
+      socket.destroy()
+      upstream.destroy()
+    }
+    socket.on("error", close)
+    upstream.on("error", close)
+  })
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+if (options["in-cluster"] && !options.operator)
+  throw new Error(
+    "--in-cluster needs --operator: a pod cannot build and load the copy images"
+  )
 if (options.rule && !gapRule(options.rule))
   throw new Error(`${options.rule} is not the ID of a known rule`)
+if (options["in-cluster"]) hub = await throughLoopback(hub)
 await prepareCluster()
 if (options.box.length > 0) await Promise.all(options.box.map(attack))
 else await serve()

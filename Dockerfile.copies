@@ -1,0 +1,22 @@
+# The script that asks the Box Operator for an attack copy, for a cluster where no person runs `npm run copies`.
+FROM --platform=$BUILDPLATFORM alpine:3.23 AS kubectl
+ARG TARGETARCH
+ARG KUBECTL_VERSION=v1.35.12
+RUN wget -q "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$TARGETARCH/kubectl" \
+      "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$TARGETARCH/kubectl.sha256" && \
+    echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c - && chmod +x kubectl
+
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+# The script runs with tsx, which is a development dependency.
+RUN npm ci --ignore-scripts && npm cache clean --force
+COPY tsconfig*.json ./
+COPY proto proto
+COPY src/shared src/shared
+COPY server server
+COPY scripts scripts
+COPY --from=kubectl /kubectl /usr/local/bin/kubectl
+USER node
+ENTRYPOINT ["node_modules/.bin/tsx", "scripts/attack-copies.ts", "--operator", "--in-cluster"]
+CMD ["--hub", "http://fleet-hub.fleet.svc:4319"]
