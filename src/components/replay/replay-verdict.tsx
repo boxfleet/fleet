@@ -35,7 +35,8 @@ export function ReplayVerdict({
   calls: ReplayCall[]
   boxes: ReplayBox[]
   unused: string[]
-  rev: number
+  /** The revision of the fleet policy, or `undefined` for another policy. */
+  rev: number | undefined
   /** The person can switch apps off in this replay. */
   canSwitch: boolean
   /** Absent for an app that this replay cannot bring back. */
@@ -145,7 +146,7 @@ export function ReplayVerdict({
               {tally.unsure === 1 ? "is" : "are"} not certain.
             </span>{" "}
             {isEarlier
-              ? `The box ran a policy older than r${rev} at that time.`
+              ? `The box ran ${rev === undefined ? "an older policy" : `a policy older than r${rev}`} at that time.`
               : "The result depends on something that Box does not record."}
           </span>
         </p>

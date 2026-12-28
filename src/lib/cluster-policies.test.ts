@@ -5,6 +5,7 @@ import {
   inListOrder,
   isFleetPolicy,
   ownerNote,
+  testable,
 } from "./cluster-policies"
 import type { ClusterPolicy } from "@/shared/types"
 
@@ -55,4 +56,11 @@ it("a policy says how many agents loaded it", () => {
   expect(
     agentsText({ ...scout, agents: [...scout.agents, ...scout.agents] })
   ).toBe("2 agents")
+})
+
+it("Test a policy offers the policies of another owner, and no guard", () => {
+  const names = testable([egress, scout, fleetGuard, fleet]).map(
+    ({ name }) => name
+  )
+  expect(names).toEqual(["scout"])
 })

@@ -253,6 +253,23 @@ func (f *Fleet) SetPolicies(policies []policy.ClusterPolicy) {
 	f.policies, f.policiesNew = policies, true
 }
 
+// FilesByBox has the policy file of each box that the Box Operator runs, by the name of the box. It
+// is nil in a hub that reads no files.
+func (f *Fleet) FilesByBox() map[string]string {
+	if f.policyFiles == nil {
+		return nil
+	}
+	files := map[string]string{}
+	for _, profile := range f.profiles.values() {
+		if file, ok := f.policyFiles[boxOf(profile)]; ok && !profile.Simulated {
+			files[profile.BoxName] = file
+		}
+	}
+	return files
+}
+
+func (f *Fleet) Policies() []policy.ClusterPolicy { return slices.Clone(f.policies) }
+
 // RealBoxes names each box as the Box Operator does: its namespace, which is its group here, and
 // its name.
 func (f *Fleet) RealBoxes() []policy.BoxRef {

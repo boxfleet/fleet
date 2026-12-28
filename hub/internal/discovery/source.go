@@ -34,6 +34,11 @@ type Evidence struct {
 	Profiles  []fleet.Profile
 	// Revision is the newest policy of the hub, or empty when the evidence comes from a file.
 	Revision policy.Revision
+	// Files has the policy file that the Box Operator wrote for a box, by the name of the box. It is
+	// nil beside no operator, where every box has the newest revision.
+	Files map[string]string
+	// Policies has every policy of the cluster, or none beside no operator.
+	Policies []policy.ClusterPolicy
 }
 
 // ReadRecords reads OTLP JSON lines, as Box writes them to a file target.

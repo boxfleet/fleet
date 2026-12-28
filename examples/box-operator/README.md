@@ -136,8 +136,13 @@ The image above works only under `/fleet/`. For a hub at the root of its own add
 
 - The **Policy** tab lists every policy and guard of the cluster, with the agents that loaded each one. It changes
   `fleet` only: another policy opens in **Rules**, and a guard of Fleet changes in **Attack paths**.
-- The **Test a policy** tab, and the buttons that block or allow a host, test and change `fleet` only. A box that
-  names another policy does not get those changes.
+- The **Test a policy** tab tests `fleet` or another policy that you select. It tests each agent on the policy file
+  that the operator wrote for it, so the guards and the other policies of the agent are in the test. It names an
+  agent that it cannot test: that agent has the policy in a file where the hub cannot find its text, because the
+  operator gave one of its rules another name. For another policy than `fleet`, the tab makes the draft from what the
+  agents used, and you apply the result in **Rules**. It does not test a guard.
+- The buttons that block or allow a host change `fleet` only. A box that names another policy does not get those
+  changes.
 - The hub can change the `BoxPolicy` `fleet` and its own guards, and nothing else. It reads the ConfigMap
   `<agent>-box` of each box, which also holds the `box.toml` of the agent, and it lists the `BoxPolicy` and
   `BoxReport` objects. It does not read `Box` objects.

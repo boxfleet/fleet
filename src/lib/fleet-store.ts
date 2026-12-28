@@ -250,10 +250,11 @@ export const startCopy = (box: string, rule?: string) =>
   send<CopyRun>("/api/copies", { box, rule })
 export const startWayIn = (attack: string) =>
   send<WayInRun>("/api/way-in", { attack })
-export const draftFromUse = (leaveOut: string[]) =>
-  send<PolicyDraft>("/api/change/draft", { leaveOut }, NO_ADVICE)
-export const replayPolicy = (text: string) =>
-  send<PolicyReplay>("/api/change/replay", { text }, NO_ADVICE)
+/** `policy` names another policy than the fleet policy. */
+export const draftFromUse = (leaveOut: string[], policy?: string) =>
+  send<PolicyDraft>("/api/change/draft", { leaveOut, policy }, NO_ADVICE)
+export const replayPolicy = (text: string, policy?: string) =>
+  send<PolicyReplay>("/api/change/replay", { text, policy }, NO_ADVICE)
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })
 /** Gives a rule to these boxes and namespaces, and takes it from every other one. */

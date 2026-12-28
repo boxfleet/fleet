@@ -12,7 +12,16 @@ import {
 import { SceneBoundary } from "@/components/fleet/scene-boundary"
 import { serviceById } from "@/components/fleet/marks"
 import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { MANAGE } from "@/lib/base"
+import { testable } from "@/lib/cluster-policies"
 import { NO_FILTER } from "@/lib/filter"
 import { desiredOf, nameOf, type FleetBox } from "@/lib/fleet-model"
 import { draftFromUse, replayPolicy, type FleetView } from "@/lib/fleet-store"
@@ -31,7 +40,6 @@ import {
   type ReplayCall,
 } from "@/shared/replay"
 import { serviceOf } from "@/shared/services"
-import type { Revision } from "@/shared/types"
 import { ReplayDock } from "./replay-dock"
 import { ReplayStage, type AppSwitch, type ReplayBox } from "./replay-stage"
 import { ReplayVerdict } from "./replay-verdict"
@@ -40,25 +48,24 @@ const FleetScene = lazy(() => import("@/components/scene/fleet-scene"))
 
 type Mode = "used" | "draft"
 
+/** No BoxPolicy can have this name, because a Kubernetes name has no capital and no space. */
+const FLEET_POLICY = "Fleet policy"
+
 interface Run {
   base: string
   rev: number
   calls: ReplayCall[]
   boxNames: string[]
+  untested: string[]
   player: ReplayPlayer
 }
 
 const IDLE: Playback = { played: 0, isPlaying: false, isOver: false }
 const NO_CALLS: ReplayCall[] = []
 
-function doorsOf(current: Revision, base: string, calls: ReplayCall[]) {
+function doorsOf(before: string, after: string, calls: ReplayCall[]) {
   try {
-    const { blockedHosts, allowedHosts } = current
-    return unusedDoors(
-      parsePolicy(current.text),
-      parsePolicy(renderPolicy(base, blockedHosts, allowedHosts)),
-      calls
-    )
+    return unusedDoors(parsePolicy(before), parsePolicy(after), calls)
   } catch {
     return []
   }
@@ -86,7 +93,18 @@ export function ReplayView({
   onBox: (runId: string) => void
   onApp: (id: string) => void
 }) {
-  const [mode, setMode] = useState<Mode>(draft === undefined ? "used" : "draft")
+  const [chosenMode, setMode] = useState<Mode>(
+    draft === undefined ? "used" : "draft"
+  )
+  const [chosenPolicy, setPolicy] = useState<string>()
+  const others = useMemo(() => testable(view.policies ?? []), [view.policies])
+  const other = useMemo(
+    () => others.find(({ name }) => name === chosenPolicy),
+    [others, chosenPolicy]
+  )
+  // A draft from the Policy tab is always a draft of the fleet policy.
+  const mode = other ? "used" : chosenMode
+  const otherName = other?.name
   const [cut, setCut] = useState<string[]>([])
   const [used, setUsed] = useState<UsedHost[]>([])
   const [run, setRun] = useState<Run>()
@@ -99,13 +117,13 @@ export function ReplayView({
     async function load() {
       let base = draft ?? ""
       if (mode === "used") {
-        const answer = await draftFromUse(cut)
+        const answer = await draftFromUse(cut, otherName)
         if (!isWanted) return
         setUsed(answer.report.dependencies)
         if (answer.problem) throw new Error(answer.problem)
         base = answer.base
       }
-      const replay = await replayPolicy(base)
+      const replay = await replayPolicy(base, otherName)
       if (!isWanted) return
       const calls = callsOf(replay)
       setRun({
@@ -113,6 +131,7 @@ export function ReplayView({
         calls,
         rev: replay.rev,
         boxNames: replay.boxes,
+        untested: replay.untested ?? [],
         player: new ReplayPlayer(calls),
       })
       setProblem(undefined)
@@ -123,7 +142,7 @@ export function ReplayView({
       setProblem(error.message)
     })
     return () => void (isWanted = false)
-  }, [mode, cut, draft])
+  }, [mode, cut, draft, otherName])
 
   const player = run?.player
   const calls = run?.calls ?? NO_CALLS
@@ -148,11 +167,14 @@ export function ReplayView({
   }, [player])
 
   const cast = useMemo((): ReplayBox[] => {
+    // Beside the Box Operator a test covers only the agents that have the policy.
     const names = new Set([
       ...(run?.boxNames ?? []),
-      ...boxes
-        .filter(({ coverage }) => coverage !== "ended")
-        .map(({ run }) => run.boxName),
+      ...(view.policies
+        ? []
+        : boxes
+            .filter(({ coverage }) => coverage !== "ended")
+            .map(({ run }) => run.boxName)),
     ])
     return [...names]
       .map((boxName) => ({
@@ -169,10 +191,23 @@ export function ReplayView({
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([app]) => app)
   }, [calls])
-  const unused = useMemo(
-    () => (run && current ? doorsOf(current, run.base, run.calls) : []),
-    [run, current]
-  )
+  const unused = useMemo(() => {
+    if (!run) return []
+    if (other) return doorsOf(other.text, run.base, run.calls)
+    if (!current) return []
+    const { text, blockedHosts, allowedHosts } = current
+    return doorsOf(
+      text,
+      renderPolicy(run.base, blockedHosts, allowedHosts),
+      run.calls
+    )
+  }, [run, current, other])
+  const rules = MANAGE.find(({ name }) => name === "Rules")
+  const applyOther = async (name: string, text: string) => {
+    await navigator.clipboard.writeText(text)
+    if (rules)
+      window.location.assign(`${rules.href}/${encodeURIComponent(name)}`)
+  }
 
   const isBlocked = (host: string) =>
     !!current?.blockedHosts.some(
@@ -197,7 +232,7 @@ export function ReplayView({
     if (mode === "draft") return { isOn: true }
     const hosts = hostsOf(app)
     if (hosts.length === 0) return { isOn: true }
-    if (hosts.every(isBlocked))
+    if (!other && hosts.every(isBlocked))
       return { isOn: false, note: `Blocked in r${current?.rev}` }
     return {
       isOn: !hosts.some((host) => cut.includes(host)),
@@ -228,8 +263,37 @@ export function ReplayView({
               : "The new policy decides the recorded calls of your agents again. "}
             No call is sent, and your agents keep their policy.
           </p>
+          {run && run.untested.length > 0 && (
+            <p className="mt-1 max-w-[75ch] text-sm text-wait">
+              Not tested: {run.untested.join(", ")}. Fleet cannot find this
+              policy in the rule file of{" "}
+              {run.untested.length === 1 ? "this agent" : "these agents"}.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {others.length > 0 && (
+            <Select
+              value={other?.name ?? FLEET_POLICY}
+              onValueChange={(name) => {
+                player?.seek(0)
+                setCut([])
+                setPolicy(name && name !== FLEET_POLICY ? name : undefined)
+              }}
+            >
+              <SelectTrigger aria-label="Policy to test" className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start" alignItemWithTrigger={false}>
+                <SelectItem value={FLEET_POLICY}>{FLEET_POLICY}</SelectItem>
+                {others.map(({ name }) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <ToggleGroup
             aria-label="New policy"
             variant="outline"
@@ -244,11 +308,13 @@ export function ReplayView({
             <ToggleGroupItem value="used">Only apps in use</ToggleGroupItem>
             <ToggleGroupItem
               value="draft"
-              disabled={draft === undefined}
+              disabled={draft === undefined || other !== undefined}
               title={
-                draft === undefined
-                  ? "Edit the policy in the Policy tab first"
-                  : undefined
+                other
+                  ? "Fleet edits the fleet policy only"
+                  : draft === undefined
+                    ? "Edit the policy in the Policy tab first"
+                    : undefined
               }
             >
               Your draft
@@ -339,16 +405,24 @@ export function ReplayView({
                   calls={calls}
                   boxes={cast}
                   unused={unused}
-                  rev={run.rev}
+                  rev={other ? undefined : run.rev}
                   canSwitch={mode === "used"}
                   onKeep={(app) =>
                     cutApps.includes(app) ? () => flip(app) : undefined
                   }
                   onAgain={run.player.toggle}
                   onClose={() => run.player.seek(1)}
-                  onUse={() => onUse(run.base)}
+                  onUse={() =>
+                    other ? applyOther(other.name, run.base) : onUse(run.base)
+                  }
                   useLabel={
-                    mode === "draft" ? "Back to your draft" : "Use this policy"
+                    other
+                      ? rules
+                        ? "Copy the policy and open Rules"
+                        : "Copy the policy"
+                      : mode === "draft"
+                        ? "Back to your draft"
+                        : "Use this policy"
                   }
                 />
               )

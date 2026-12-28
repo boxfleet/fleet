@@ -172,8 +172,10 @@ func (h *Hub) evidence() (discovery.Evidence, error) {
 	revision := h.source.Current()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	snapshot := h.fleet.Snapshot()
 	return discovery.Evidence{
-		Decisions: h.fleet.Recorded(), Findings: h.fleet.Snapshot().Findings, Revision: revision,
+		Decisions: h.fleet.Recorded(), Findings: snapshot.Findings, Profiles: snapshot.Profiles, Revision: revision,
+		Files: h.fleet.FilesByBox(), Policies: h.fleet.Policies(),
 	}, nil
 }
 

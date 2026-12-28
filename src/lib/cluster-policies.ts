@@ -11,6 +11,12 @@ const rank = (policy: ClusterPolicy) =>
 export const inListOrder = (policies: ClusterPolicy[]): ClusterPolicy[] =>
   policies.toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 
+/** The policies that Test a policy can test beside the fleet policy. A guard only forbids. */
+export const testable = (policies: ClusterPolicy[]): ClusterPolicy[] =>
+  inListOrder(policies).filter(
+    (policy) => !policy.guard && !isFleetPolicy(policy)
+  )
+
 /** Who changes a policy that the Policy tab only shows. */
 export const ownerNote = (policy: ClusterPolicy): string =>
   policy.fleet
