@@ -125,3 +125,22 @@ func TestInClusterNeedsAPod(t *testing.T) {
 	_, err := InCluster(func(string) string { return "" })
 	assert.ErrorContains(t, err, "not in a pod")
 }
+
+func TestReadsThePartsOfThePolicyFileOfEachBox(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/apis/box.strandsagents.com/v1alpha1/boxreports", r.URL.Path)
+		_, _ = w.Write([]byte(`{"items":[{"spec":{"box":{"namespace":"support","name":"iris"},"loadedDigest":"sha256:file",
+			"policies":[{"name":"fleet","digest":"sha256:fleet"},{"name":"native","digest":"sha256:guard"}]}},
+			{"spec":{"box":{"namespace":"ai-agents","name":"scout"}}}]}`))
+	}))
+	t.Cleanup(api.Close)
+	cluster := &Cluster{URL: api.URL, Client: api.Client(), Token: func() (string, error) { return "hub-token", nil }}
+
+	reports, err := cluster.Reports(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, []Report{
+		{Box: BoxRef{Namespace: "support", Name: "iris"}, Digest: "sha256:file", Parts: []string{"sha256:fleet", "sha256:guard"}},
+		{Box: BoxRef{Namespace: "ai-agents", Name: "scout"}},
+	}, reports)
+}

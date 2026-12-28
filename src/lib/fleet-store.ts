@@ -52,7 +52,7 @@ export interface FleetView {
   /** `undefined` in a hub that cannot give a rule to some boxes only. */
   guards: Guard[] | undefined
   /** The policy that a box must load when a guard reaches it, by the box name of its run. */
-  boxPolicies: Map<string, Revision>
+  boxPolicies: Map<string, BoxPolicy>
 }
 
 let view: FleetView = {

@@ -54,6 +54,8 @@ type LoadedPolicy struct {
 	Digest      string      `json:"digest,omitempty"`
 	Enforcement Enforcement `json:"enforcement"`
 	At          int64       `json:"at"`
+	// Parts has the digest of each policy of the file, when the Box Operator reports them.
+	Parts []string `json:"parts,omitempty"`
 }
 
 type Refusal struct {
@@ -205,7 +207,7 @@ type Snapshot struct {
 // BoxPolicy is the policy that one box must load: the newest revision, then the guards of the box.
 type BoxPolicy struct {
 	Box string `json:"box"`
-	policy.Revision
+	policy.BoxFile
 }
 
 type Delta struct {

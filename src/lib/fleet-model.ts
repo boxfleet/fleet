@@ -27,14 +27,17 @@ export interface Destination {
 export const desiredOf = (view: FleetView): Revision | undefined =>
   view.revisions.at(-1)
 
-type Policies = Pick<FleetView, "revisions"> &
-  Partial<Pick<FleetView, "boxPolicies">>
+interface Policies {
+  revisions: Revision[]
+  boxPolicies?: Map<string, Revision & { parts?: string[] }>
+}
 
 /** The policy that a box must load. A guard gives a box more rules than the newest revision has. */
 export const desiredFor = (
   { revisions, boxPolicies }: Policies,
   boxName: string
-): Revision | undefined => boxPolicies?.get(boxName) ?? revisions.at(-1)
+): (Revision & { parts?: string[] }) | undefined =>
+  boxPolicies?.get(boxName) ?? revisions.at(-1)
 
 /** The policy that a run proves it loaded: the policy of its box, or a revision. */
 export function loadedBy(known: Policies, run: BoxRun): Revision | undefined {

@@ -129,7 +129,7 @@ export interface Unreadable {
 
 interface Known {
   revisions: Revision[]
-  boxPolicies?: Map<string, Revision>
+  boxPolicies?: Map<string, Revision & { parts?: string[] }>
   copies: ReadonlyMap<string, CopyRun>
 }
 

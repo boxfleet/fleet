@@ -46,10 +46,11 @@ func TestGivesARuleToTheBoxesOfTheRequestOnly(t *testing.T) {
 	snapshot := r.snapshot()
 	require.Len(t, snapshot.Guards, 1)
 	assert.Equal(t, "fleet-no-outside-slack-guests-boxes", snapshot.Guards[0].Name)
-	wanted := r.source.Current()
+	fleetPolicy := r.source.Current()
+	wanted := policy.BoxFile{Revision: fleetPolicy, Parts: []string{fleetPolicy.Digest, policy.DigestOf(noGuestsText)}}
 	wanted.Text += "\n" + noGuestsText
 	wanted.Digest = policy.DigestOf(wanted.Text)
-	assert.Equal(t, []fleet.BoxPolicy{{Box: "box-1", Revision: wanted}}, snapshot.BoxPolicies)
+	assert.Equal(t, []fleet.BoxPolicy{{Box: "box-1", BoxFile: wanted}}, snapshot.BoxPolicies)
 	assert.Equal(t, 1, r.source.Current().Rev, "the fleet policy does not change")
 
 	require.Equal(t, http.StatusOK, r.post("/api/guards",

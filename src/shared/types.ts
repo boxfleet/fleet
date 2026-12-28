@@ -34,6 +34,8 @@ export interface LoadedPolicy {
   digest?: string
   enforcement: Enforcement
   at: number
+  /** The digest of each policy of the file, when the Box Operator reports them. */
+  parts?: string[]
 }
 
 export type RunPhase = "starting" | "running" | "stopped" | "failed"
@@ -216,6 +218,8 @@ export interface Guard {
 /** The policy that one box must load: the newest revision, then the guards of the box. */
 export interface BoxPolicy extends Revision {
   box: string
+  /** The digest of each policy of the file: the revision, then the guards. */
+  parts: string[]
 }
 
 /** Only a hub that writes its policy to the Box Operator has these. A delta has them only when they changed. */

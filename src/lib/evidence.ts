@@ -130,7 +130,7 @@ export type ProgramState =
 
 export function programStateOf(
   { program, ...finding }: Finding,
-  known: Pick<FleetView, "revisions"> & Partial<Pick<FleetView, "boxPolicies">>,
+  known: Parameters<typeof loadedBy>[0],
   boxes: FleetBox[]
 ): ProgramState {
   if (!program || !isBlockableProgram(program))

@@ -21,6 +21,7 @@ import (
 const (
 	flushEvery     = 100 * time.Millisecond
 	heartbeatEvery = 2 * time.Second
+	reportsEvery   = 10 * time.Second
 )
 
 type Options struct {
@@ -32,6 +33,8 @@ type Options struct {
 	Simulator string
 	// Guards gives a rule to some boxes only, or is nil in a hub that writes no BoxPolicy.
 	Guards *policy.GuardStore
+	// Reports reads what the Box Operator says each box loaded, or is nil in a hub without one.
+	Reports func(context.Context) ([]policy.Report, error)
 }
 
 type Hub struct {
@@ -70,6 +73,9 @@ func (h *Hub) Run(ctx context.Context) {
 	flush, heartbeat := time.NewTicker(flushEvery), time.NewTicker(heartbeatEvery)
 	defer flush.Stop()
 	defer heartbeat.Stop()
+	if h.options.Reports != nil {
+		go h.followReports(ctx)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -79,6 +85,32 @@ func (h *Hub) Run(ctx context.Context) {
 			h.flush()
 		case <-heartbeat.C:
 			h.beat()
+		}
+	}
+}
+
+// followReports asks again and again, because a guard that another program writes changes the
+// policy file of a box with no word to the hub.
+func (h *Hub) followReports(ctx context.Context) {
+	ticker := time.NewTicker(reportsEvery)
+	defer ticker.Stop()
+	failure := ""
+	for {
+		reports, err := h.options.Reports(ctx)
+		switch {
+		case err == nil:
+			failure = ""
+			h.mu.Lock()
+			h.fleet.Report(reports)
+			h.mu.Unlock()
+		case ctx.Err() == nil && err.Error() != failure:
+			failure = err.Error()
+			log.Printf("cannot read the box reports, so a box with a guard of another program shows as pending: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

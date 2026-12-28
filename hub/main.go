@@ -101,6 +101,7 @@ func run(parent context.Context, c config) error {
 	}
 	var source policy.Source = store
 	var guards *policy.GuardStore
+	var reports func(context.Context) ([]policy.Report, error)
 	if c.boxPolicy != "" {
 		cluster, err := policy.InCluster(os.Getenv)
 		if err != nil {
@@ -113,6 +114,7 @@ func run(parent context.Context, c config) error {
 		if guards, err = policy.OpenGuards(parent, c.data, cluster, c.boxPolicy); err != nil {
 			return err
 		}
+		reports = cluster.Reports
 	}
 	saved, err := status.Open(c.data)
 	if err != nil {
@@ -124,7 +126,7 @@ func run(parent context.Context, c config) error {
 	}
 	state := fleet.New(fleet.Now)
 	state.Restore(saved.Load())
-	hub := server.New(state, source, server.Options{ReadOnly: c.readOnly, UI: files, Simulator: c.simulator, Guards: guards})
+	hub := server.New(state, source, server.Options{ReadOnly: c.readOnly, UI: files, Simulator: c.simulator, Guards: guards, Reports: reports})
 
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)

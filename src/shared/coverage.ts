@@ -12,15 +12,19 @@ const sources = (joined: string) => joined.split(",").map((part) => part.trim())
 
 /**
  * How a run proved that it loaded `revision`. A digest proves the text. Box v0.4.1 and earlier
- * report only the file name, which proves less.
+ * report only the file name, which proves less. A file with more policies than `revision`, such as
+ * the guard of another program, proves it with the parts that the Box Operator reports.
  */
 export function evidenceOf(
   run: BoxRun,
-  revision: Pick<Revision, "fileName" | "digest">
+  revision: Pick<Revision, "fileName" | "digest"> & { parts?: string[] }
 ): Evidence | undefined {
   if (!run.policy) return undefined
   if (run.policy.digest) {
-    return sources(run.policy.digest).includes(revision.digest)
+    const { parts } = run.policy
+    const wanted = revision.parts ?? [revision.digest]
+    return sources(run.policy.digest).includes(revision.digest) ||
+      (parts !== undefined && wanted.every((part) => parts.includes(part)))
       ? "digest"
       : undefined
   }

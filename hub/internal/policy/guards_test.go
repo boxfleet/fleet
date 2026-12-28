@@ -46,6 +46,7 @@ func TestABoxMustLoadTheFleetPolicyThenItsGuardsByName(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, revision.Text+"\n"+guards[1].Text+"\n"+guards[0].Text, wanted.Text)
 	assert.Equal(t, DigestOf(wanted.Text), wanted.Digest)
+	assert.Equal(t, []string{DigestOf(revision.Text), DigestOf(guards[1].Text), DigestOf(guards[0].Text)}, wanted.Parts)
 	assert.Equal(t, 3, wanted.Rev)
 
 	inNamespace, ok := ForBox(revision, guards, BoxRef{Namespace: "research", Name: "nova"})

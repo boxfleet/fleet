@@ -111,6 +111,43 @@ func (s *BoxPolicySource) apply(ctx context.Context) error {
 	}, map[string]any{"policy": revision.Text})
 }
 
+// Report is what the Box Operator says a box loaded.
+type Report struct {
+	Box BoxRef
+	// Digest is the digest of the whole policy file, as the box reports it.
+	Digest string
+	// Parts has the digest of each policy of that file.
+	Parts []string
+}
+
+// Reports reads the report of every box.
+func (c *Cluster) Reports(ctx context.Context) ([]Report, error) {
+	var list struct {
+		Items []struct {
+			Spec struct {
+				Box          BoxRef `json:"box"`
+				LoadedDigest string `json:"loadedDigest"`
+				Policies     []struct {
+					Digest string `json:"digest"`
+				} `json:"policies"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	target := fmt.Sprintf("%s/apis/%s/boxreports", c.URL, boxPolicyAPI)
+	if err := c.send(ctx, http.MethodGet, target, "", nil, "list BoxReports", &list); err != nil {
+		return nil, err
+	}
+	reports := make([]Report, 0, len(list.Items))
+	for _, item := range list.Items {
+		report := Report{Box: item.Spec.Box, Digest: item.Spec.LoadedDigest}
+		for _, part := range item.Spec.Policies {
+			report.Parts = append(report.Parts, part.Digest)
+		}
+		reports = append(reports, report)
+	}
+	return reports, nil
+}
+
 func (c *Cluster) applyPolicy(ctx context.Context, api, name string, annotations map[string]string, spec map[string]any) error {
 	body, err := json.Marshal(map[string]any{
 		"apiVersion": api,
@@ -123,16 +160,17 @@ func (c *Cluster) applyPolicy(ctx context.Context, api, name string, annotations
 	}
 	target := fmt.Sprintf("%s/apis/%s/boxpolicies/%s?fieldManager=%s&force=true",
 		c.URL, api, url.PathEscape(name), fieldManager)
-	return c.send(ctx, http.MethodPatch, target, "application/apply-patch+yaml", body, "apply BoxPolicy "+name)
+	return c.send(ctx, http.MethodPatch, target, "application/apply-patch+yaml", body, "apply BoxPolicy "+name, nil)
 }
 
 // deletePolicy is done when the policy is not there.
 func (c *Cluster) deletePolicy(ctx context.Context, api, name string) error {
 	target := fmt.Sprintf("%s/apis/%s/boxpolicies/%s", c.URL, api, url.PathEscape(name))
-	return c.send(ctx, http.MethodDelete, target, "", nil, "delete BoxPolicy "+name)
+	return c.send(ctx, http.MethodDelete, target, "", nil, "delete BoxPolicy "+name, nil)
 }
 
-func (c *Cluster) send(ctx context.Context, method, target, contentType string, body []byte, doing string) error {
+// send decodes the answer into answer, when there is one.
+func (c *Cluster) send(ctx context.Context, method, target, contentType string, body []byte, doing string, answer any) error {
 	request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -156,6 +194,9 @@ func (c *Cluster) send(ctx context.Context, method, target, contentType string, 
 	if response.StatusCode/100 != 2 {
 		reason, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorText))
 		return fmt.Errorf("%s: %s: %s", doing, response.Status, strings.TrimSpace(string(reason)))
+	}
+	if answer != nil {
+		return json.NewDecoder(response.Body).Decode(answer)
 	}
 	_, _ = io.Copy(io.Discard, response.Body)
 	return nil

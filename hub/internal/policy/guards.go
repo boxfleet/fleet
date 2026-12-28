@@ -89,9 +89,17 @@ func Compose(parts []Part) string {
 	return strings.Join(texts, "\n")
 }
 
+// BoxFile is the policy that a box must load.
+type BoxFile struct {
+	Revision
+	// Parts has the digest of each policy of the file. A box whose file has more policies, such as
+	// a guard that the hub did not write, proves the file with the parts that its report names.
+	Parts []string `json:"parts"`
+}
+
 // ForBox returns the policy that a box must load: the fleet policy, then its guards by name. It is
 // false for a box that no guard reaches, which loads the fleet policy with no change.
-func ForBox(revision Revision, guards []Guard, box BoxRef) (Revision, bool) {
+func ForBox(revision Revision, guards []Guard, box BoxRef) (BoxFile, bool) {
 	parts := []Part{{Text: revision.Text}}
 	for _, guard := range guards {
 		if guard.reaches(box) {
@@ -99,12 +107,16 @@ func ForBox(revision Revision, guards []Guard, box BoxRef) (Revision, bool) {
 		}
 	}
 	if len(parts) == 1 {
-		return Revision{}, false
+		return BoxFile{}, false
 	}
 	slices.SortStableFunc(parts[1:], func(a, b Part) int { return strings.Compare(a.Name, b.Name) })
-	revision.Text = Compose(parts)
-	revision.Digest = DigestOf(revision.Text)
-	return revision, true
+	file := BoxFile{Revision: revision}
+	for _, part := range parts {
+		file.Parts = append(file.Parts, DigestOf(part.Text))
+	}
+	file.Text = Compose(parts)
+	file.Digest = DigestOf(file.Text)
+	return file, true
 }
 
 // GuardStore keeps the guards in a file and writes each one to the cluster as a BoxPolicy.

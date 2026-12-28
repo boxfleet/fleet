@@ -113,6 +113,32 @@ describe("coverage", () => {
     }
   )
 
+  it("is enforced for a file with more policies, by the parts of its report", () => {
+    const { run, now } = fleetOf(
+      installed({ "strands.box.control.digest": "sha256:file" })
+    )
+    const withParts = (...parts: string[]) => ({
+      ...run(),
+      policy: { ...run().policy!, parts },
+    })
+    const guarded = withParts(desired.digest, "sha256:guard")
+    expect(coverageOf(guarded, desired, now())).toBe("enforced")
+    expect(coverageOf(withParts("sha256:old"), desired, now())).toBe("pending")
+
+    const ownGuard = {
+      ...desired,
+      digest: "sha256:two",
+      parts: [desired.digest, "sha256:mine"],
+    }
+    expect(evidenceOf(guarded, ownGuard)).toBeUndefined()
+    expect(
+      evidenceOf(
+        withParts(desired.digest, "sha256:mine", "sha256:guard"),
+        ownGuard
+      )
+    ).toBe("digest")
+  })
+
   it("becomes silent when a box stops reporting", () => {
     const { run, advance, now } = fleetOf(byDigest)
     advance(SILENT_AFTER_MS + 1)

@@ -12,6 +12,7 @@ operator serves Strands Fleet behind its own sign-in, so the two are one console
 | Operator | Adds each guard to the policy file of the boxes that it reaches. No `Box` changes |
 | Operator | Gives each box a telemetry target that points to the hub, with the name and the namespace of the `Box` |
 | Box | Reports the digest of the policy it loaded, which the hub compares with the revision |
+| Operator | Writes a `BoxReport` for each box, which names the policies of that file. The hub reads it |
 | Gateway | Serves the hub under `/fleet/` to a person who signed in, and checks what that person can do |
 
 ## Run it
@@ -79,8 +80,12 @@ In **Attack paths**, a draft rule that a copy tested has three targets:
 
 The same menu takes the rule away again: clear a box, and publish. A guard can only forbid, and it needs an operator
 that serves `BoxPolicy` `v1alpha2`. The hub knows the policy file of each box, the revision and then its guards by
-name, so a box with a guard still counts as enforced. A guard that the hub did not write changes that file, and the box
-then shows as pending.
+name, so a box with a guard still counts as enforced.
+
+Another program can write a guard too. The file of a box then has a policy that the hub does not know. The hub reads
+the `BoxReport` of each box every ten seconds: the report names each policy of the file with its digest, and a box
+counts as enforced when the revision and the hub's own guards are among them. The page predicts the attacks on such
+a box from the policies that the hub knows, so a guard of another program can stop more than the page shows.
 
 ## Attack a copy
 

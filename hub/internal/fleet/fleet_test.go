@@ -358,3 +358,28 @@ func TestADeltaHasTheGuardsWhenAGuardAProfileOrTheRevisionChanges(t *testing.T) 
 	delta, _ = f.TakeDelta()
 	assert.Nil(t, delta.Guards, "a delta with no such change leaves them out")
 }
+
+func TestARunGetsThePartsOfItsPolicyFileFromTheReportOfItsBox(t *testing.T) {
+	f, _ := newFleet()
+	f.Ingest(checkout.Records(t, boxtest.Control("policy_installed", map[string]any{
+		"strands.box.control.subject": "policy.dw",
+		"strands.box.control.digest":  "sha256:file",
+	})))
+	f.Register(fleet.Profile{BoxName: checkout.Name, Name: "iris", Group: "support"})
+	iris := policy.BoxRef{Namespace: "support", Name: "iris"}
+	parts := []string{"sha256:fleet", "sha256:guard"}
+	loaded := func() *fleet.LoadedPolicy { return f.Snapshot().Runs[0].Policy }
+
+	f.Report([]policy.Report{{Box: iris, Digest: "sha256:older", Parts: parts}})
+	assert.Empty(t, loaded().Parts, "a report of another file says nothing about this run")
+
+	f.TakeDelta()
+	f.Report([]policy.Report{{Box: iris, Digest: "sha256:file", Parts: parts}})
+	assert.Equal(t, parts, loaded().Parts)
+	delta, _ := f.TakeDelta()
+	require.Len(t, delta.Runs, 1)
+
+	f.Report([]policy.Report{{Box: iris, Digest: "sha256:file", Parts: parts}})
+	_, changed := f.TakeDelta()
+	assert.False(t, changed, "the same report changes nothing")
+}

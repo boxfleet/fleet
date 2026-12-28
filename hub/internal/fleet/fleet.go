@@ -230,6 +230,29 @@ func (f *Fleet) SetGuards(guards []policy.Guard) {
 	f.guards, f.guardsChanged = guards, true
 }
 
+// Report takes what the Box Operator says each box loaded. A run gets the parts of its policy file
+// only when the report is about the file that the run loaded.
+func (f *Fleet) Report(reports []policy.Report) {
+	byBox := make(map[policy.BoxRef]policy.Report, len(reports))
+	for _, report := range reports {
+		byBox[report.Box] = report
+	}
+	for id, run := range f.runs.all {
+		profile, ok := f.profiles.get(run.BoxName)
+		if !ok || run.Policy == nil || run.Policy.Digest == "" {
+			continue
+		}
+		report := byBox[policy.BoxRef{Namespace: profile.Group, Name: profile.Name}]
+		if report.Digest != run.Policy.Digest || slices.Equal(report.Parts, run.Policy.Parts) {
+			continue
+		}
+		loaded := *run.Policy
+		loaded.Parts = report.Parts
+		run.Policy = &loaded
+		f.changedRuns.set(id, struct{}{})
+	}
+}
+
 // boxPolicies never returns nil, because a delta leaves out a nil list.
 func (f *Fleet) boxPolicies() []BoxPolicy {
 	policies := []BoxPolicy{}
@@ -241,7 +264,7 @@ func (f *Fleet) boxPolicies() []BoxPolicy {
 		// The Box Operator names a box by its namespace, which is its group here, and its name.
 		box := policy.BoxRef{Namespace: profile.Group, Name: profile.Name}
 		if wanted, ok := policy.ForBox(newest, f.guards, box); ok && !profile.Simulated {
-			policies = append(policies, BoxPolicy{Box: profile.BoxName, Revision: wanted})
+			policies = append(policies, BoxPolicy{Box: profile.BoxName, BoxFile: wanted})
 		}
 	}
 	return policies
