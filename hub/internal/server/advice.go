@@ -2,12 +2,15 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -73,6 +76,7 @@ type draftAnswer struct {
 func (a *advisor) draft(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSON[struct {
 		LeaveOut []string `json:"leaveOut"`
+		Policy   string   `json:"policy"`
 	}](w, r, "Send `leaveOut`, a list of host names.")
 	if err != nil {
 		return err
@@ -81,10 +85,18 @@ func (a *advisor) draft(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	answer := draftAnswer{
-		Report: discovery.Discover(evidence.Decisions, evidence.Findings), Rev: evidence.Revision.Rev,
+	tested, err := scopeOf(evidence, body.Policy)
+	if err != nil {
+		return err
 	}
-	candidate, err := discovery.Draft(evidence.Revision.Base, answer.Report, body.LeaveOut)
+	base := evidence.Revision.Base
+	if body.Policy != "" {
+		base = tested.old
+	}
+	answer := draftAnswer{
+		Report: discovery.Discover(tested.decisions, tested.findings), Rev: evidence.Revision.Rev,
+	}
+	candidate, err := discovery.Draft(base, answer.Report, body.LeaveOut)
 	switch {
 	case errors.Is(err, discovery.ErrNothingObserved):
 		answer.Problem = "No destination is left to allow, so a draft would block everything."
@@ -99,13 +111,93 @@ func (a *advisor) draft(w http.ResponseWriter, r *http.Request) error {
 	return send(w, http.StatusOK, answer)
 }
 
+// scope is the part of the evidence that a test of one policy covers: the agents that have the
+// policy, and what they did.
+type scope struct {
+	// old is the text of the policy as those agents have it now.
+	old string
+	// groups has the agents that load the same policy file together, because one file gives one
+	// answer for each call.
+	groups    []group
+	decisions []fleet.Decision
+	findings  []fleet.Finding
+	// untested names the agents that have the policy in a file where the hub cannot find its text.
+	untested []string
+}
+
+type group struct {
+	file      string
+	decisions []fleet.Decision
+}
+
+// scopeOf takes the policy file of each agent from the Box Operator, so that a test also has the
+// guards and the other policies of the agent. An empty name is the fleet policy.
+func scopeOf(evidence discovery.Evidence, name string) (scope, error) {
+	tested := scope{old: evidence.Revision.Text, findings: evidence.Findings}
+	agents := []policy.BoxRef{}
+	for _, known := range evidence.Policies {
+		if known.Guard || known.Name != name && (name != "" || !known.Fleet) {
+			continue
+		}
+		agents = known.Agents
+		if name != "" {
+			tested.old = known.Text
+		}
+	}
+	if name != "" && !slices.ContainsFunc(evidence.Policies, func(known policy.ClusterPolicy) bool {
+		return known.Name == name && !known.Guard
+	}) {
+		return scope{}, badRequest("No policy has this name.")
+	}
+	if evidence.Files == nil {
+		tested.decisions = evidence.Decisions
+		tested.groups = []group{{tested.old, evidence.Decisions}}
+		return tested, nil
+	}
+
+	byFile := map[string][]fleet.Decision{}
+	has := func(box string) (string, bool) {
+		file, known := evidence.Files[box]
+		if !known && name == "" {
+			// A box that the operator does not run has the fleet policy and nothing else.
+			return tested.old, true
+		}
+		return file, known && strings.Contains(file, tested.old)
+	}
+	for _, decision := range evidence.Decisions {
+		if file, ok := has(decision.BoxName); ok {
+			byFile[file] = append(byFile[file], decision)
+			tested.decisions = append(tested.decisions, decision)
+		}
+	}
+	for _, file := range slices.Sorted(maps.Keys(byFile)) {
+		tested.groups = append(tested.groups, group{file, byFile[file]})
+	}
+	if name != "" {
+		tested.findings = slices.DeleteFunc(slices.Clone(evidence.Findings), func(finding fleet.Finding) bool {
+			_, ok := has(finding.BoxName)
+			return !ok
+		})
+	}
+	for _, profile := range evidence.Profiles {
+		box := policy.BoxRef{Namespace: profile.Group, Name: profile.Name}
+		if _, ok := has(profile.BoxName); !ok && !profile.Simulated && slices.Contains(agents, box) &&
+			!slices.Contains(tested.untested, profile.Name) {
+			tested.untested = append(tested.untested, profile.Name)
+		}
+	}
+	return tested, nil
+}
+
 // replay says what a new policy would have done with each recorded call.
 type replay struct {
 	BoxVersion string `json:"boxVersion"`
 	// Rev is the revision that the new policy replaces.
 	Rev   int      `json:"rev"`
 	Boxes []string `json:"boxes"`
-	Kinds []kind   `json:"kinds"`
+	// Untested names the agents that have the policy, but whose calls the test could not judge.
+	Untested []string `json:"untested,omitempty"`
+	Kinds    []kind   `json:"kinds"`
 	// Calls holds a time, an index in Boxes and an index in Kinds for each call, because a hub can
 	// have thousands of them.
 	Calls [][3]int64 `json:"calls"`
@@ -147,7 +239,8 @@ func (a *advisor) replay(w http.ResponseWriter, r *http.Request) error {
 		return &httpError{http.StatusNotImplemented, "This hub has no simulator. Start it with HUB_SIMULATOR."}
 	}
 	body, err := readJSON[struct {
-		Text string `json:"text"`
+		Text   string `json:"text"`
+		Policy string `json:"policy"`
 	}](w, r, usage)
 	if err != nil {
 		return err
@@ -159,25 +252,44 @@ func (a *advisor) replay(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	tested, err := scopeOf(evidence, body.Policy)
+	if err != nil {
+		return err
+	}
 	current := evidence.Revision
-	draft, err := policy.Render(policy.Draft{
-		Base: body.Text, BlockedHosts: current.BlockedHosts, AllowedHosts: current.AllowedHosts,
-	})
-	if err != nil {
-		return err
+	draft := body.Text
+	if body.Policy == "" {
+		draft, err = policy.Render(policy.Draft{
+			Base: body.Text, BlockedHosts: current.BlockedHosts, AllowedHosts: current.AllowedHosts,
+		})
+		if err != nil {
+			return err
+		}
 	}
-	cases, calls := discovery.Calls(evidence.Decisions)
-	if len(cases) == 0 {
-		return &httpError{http.StatusConflict, "No box has recorded a connection or a request yet."}
+	answer := replay{Rev: current.Rev, Untested: tested.untested, Boxes: []string{}, Kinds: []kind{}, Calls: [][3]int64{}}
+	boxAt, kindAt := map[string]int{}, map[kind]int{}
+	for _, group := range tested.groups {
+		cases, calls := discovery.Calls(group.decisions)
+		if len(cases) == 0 {
+			continue
+		}
+		// The draft takes the place of the policy in the file, so every other part of the file stays.
+		result, err := a.simulate(r.Context(), map[string]any{
+			"baseline": group.file, "candidate": strings.Replace(group.file, tested.old, draft, 1), "cases": cases,
+		})
+		if err != nil {
+			return err
+		}
+		answer.BoxVersion = result.BoxVersion
+		answer.add(result, calls, boxAt, kindAt)
 	}
-	result, err := a.simulate(r.Context(), map[string]any{
-		"baseline": current.Text, "candidate": draft, "cases": cases,
-	})
-	if err != nil {
-		return err
+	if answer.BoxVersion == "" {
+		if body.Policy != "" {
+			return conflict("No agent that has this policy has recorded a connection or a request yet.")
+		}
+		return conflict("No box has recorded a connection or a request yet.")
 	}
-	answer := replayOf(result, calls)
-	answer.Rev = current.Rev
+	slices.SortStableFunc(answer.Calls, func(a, b [3]int64) int { return cmp.Compare(a[0], b[0]) })
 	return send(w, http.StatusOK, answer)
 }
 
@@ -219,14 +331,12 @@ func (a *advisor) simulate(ctx context.Context, job any) (report, error) {
 	return result, nil
 }
 
-// replayOf joins the two decisions of a call. One denial stops it, whatever the other one says.
-func replayOf(result report, calls []discovery.Call) replay {
+// add joins the two decisions of a call. One denial stops it, whatever the other one says.
+func (answer *replay) add(result report, calls []discovery.Call, boxAt map[string]int, kindAt map[kind]int) {
 	caseAt := map[string]int{}
 	for i, c := range result.Cases {
 		caseAt[c.ID] = i
 	}
-	answer := replay{BoxVersion: result.BoxVersion, Boxes: []string{}, Kinds: []kind{}, Calls: [][3]int64{}}
-	boxAt, kindAt := map[string]int{}, map[kind]int{}
 	for _, call := range calls {
 		found := kind{Before: "permit", After: "permit"}
 		for _, id := range call.CaseIDs {
@@ -256,7 +366,6 @@ func replayOf(result report, calls []discovery.Call) replay {
 			call.At, indexOf(boxAt, &answer.Boxes, call.BoxName), indexOf(kindAt, &answer.Kinds, found),
 		})
 	}
-	return answer
 }
 
 func indexOf[T comparable](known map[T]int, list *[]T, item T) int64 {

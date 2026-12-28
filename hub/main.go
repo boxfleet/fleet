@@ -113,7 +113,7 @@ func run(parent context.Context, c config) error {
 		if options.Guards, err = policy.OpenGuards(parent, c.data, cluster, c.boxPolicy); err != nil {
 			return err
 		}
-		options.PolicyFile = cluster.PolicyFile
+		options.PolicyFile, options.Policies = cluster.PolicyFile, cluster.Policies
 	}
 	saved, err := status.Open(c.data)
 	if err != nil {

@@ -26,6 +26,10 @@ To test a change that you write yourself, click **Edit** in the **Policy** tab, 
 includes the hosts that you blocked or allowed from the map. It covers all boxes of the hub, because they share one
 policy. For one box, use `discover -box`.
 
+Beside the Box Operator, a box can have guards and another policy. The tab then tests each box on the policy file
+that the operator wrote for it, and only the boxes that have the tested policy. A list above the map selects another
+policy than the fleet policy. See [`examples/box-operator`](../examples/box-operator/README.md#limits).
+
 | Colour | A call that |
 | --- | --- |
 | Cream | worked, and still works |

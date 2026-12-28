@@ -409,3 +409,26 @@ func TestADeltaHasTheBoxPoliciesOnlyWhenAFileChanges(t *testing.T) {
 	_, changed = f.TakeDelta()
 	assert.False(t, changed)
 }
+
+func TestADeltaHasThePoliciesOfTheClusterOnlyWhenOneChanges(t *testing.T) {
+	f, _ := newFleet()
+	assert.Nil(t, f.Snapshot().Policies, "a hub beside no operator has none")
+	list := func(text string) []policy.ClusterPolicy {
+		return []policy.ClusterPolicy{{Name: "scout", Text: text, Agents: []policy.BoxRef{{Namespace: "ai-agents", Name: "scout"}}}}
+	}
+
+	f.SetPolicies(list("own"))
+	delta, changed := f.TakeDelta()
+	require.True(t, changed)
+	assert.Equal(t, list("own"), delta.Policies)
+	assert.Equal(t, list("own"), f.Snapshot().Policies)
+
+	f.SetPolicies(list("own"))
+	_, changed = f.TakeDelta()
+	assert.False(t, changed)
+
+	f.SetPolicies([]policy.ClusterPolicy{})
+	delta, changed = f.TakeDelta()
+	require.True(t, changed, "the last policy can go")
+	assert.NotNil(t, delta.Policies)
+}

@@ -213,6 +213,18 @@ export interface Guard {
   namespaces?: string[]
 }
 
+/** One policy of the Box Operator, of any owner. */
+export interface ClusterPolicy {
+  name: string
+  text: string
+  /** A guard reaches agents with no choice of theirs, and can only forbid. */
+  guard: boolean
+  /** The hub writes this policy. Every other one belongs to another tool or person. */
+  fleet: boolean
+  /** The agents that loaded the policy, as the Box Operator reports them. */
+  agents: BoxRef[]
+}
+
 /** The policy that one box must load. Only its text and its digest are its own. */
 export interface BoxPolicy extends Revision {
   box: string
@@ -226,6 +238,8 @@ interface Guarding {
    * Box Operator gives them another policy.
    */
   boxPolicies?: BoxPolicy[]
+  /** Every policy of the cluster. A hub beside no Box Operator has none. */
+  policies?: ClusterPolicy[]
 }
 
 /** The latest copy of a box and its latest copy with a draft rule stay apart. A box name has no space. */

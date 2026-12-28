@@ -1,12 +1,14 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +16,7 @@ import (
 
 	"strands-fleet/hub/internal/boxtest"
 	"strands-fleet/hub/internal/discovery"
+	"strands-fleet/hub/internal/policy"
 	"strands-fleet/hub/internal/server"
 )
 
@@ -156,4 +159,110 @@ func TestAdviceBesideAHubAnswersLocalCallersOnly(t *testing.T) {
 	assert.Equal(t, http.StatusOK, r.post("/api/change/draft", `{}`).status)
 	assert.Equal(t, http.StatusForbidden, r.post("/api/change/draft", `{}`, "Origin", "https://evil.example").status)
 	assert.Equal(t, http.StatusNotFound, r.post("/api/policy", `{"text":"x"}`).status)
+}
+
+// everySimulation keeps the job of each run, one JSON object on a line, and changes no call.
+func everySimulation(t *testing.T) (program string, jobs func() []struct{ Baseline, Candidate string }) {
+	directory := t.TempDir()
+	program, input := filepath.Join(directory, "simulate"), filepath.Join(directory, "input.jsonl")
+	script := "#!/bin/sh\ncat >> '" + input + "'\necho >> '" + input + "'\ncat <<'END'\n" +
+		`{"boxVersion":"0.4.1","cases":[{"caseId":"recorded-0001","input":{"host":"github.com","port":443,` +
+		`"method":"GET","path":"/acme"},"observed":{"verdict":"permit"},"change":"still_permitted"}]}` + "\nEND\n"
+	require.NoError(t, os.WriteFile(program, []byte(script), 0o700))
+	return program, func() []struct{ Baseline, Candidate string } {
+		content, err := os.ReadFile(input)
+		require.NoError(t, err)
+		var found []struct{ Baseline, Candidate string }
+		for _, line := range strings.Split(strings.TrimSpace(string(content)), "\n") {
+			var job struct{ Baseline, Candidate string }
+			require.NoError(t, json.Unmarshal([]byte(line), &job))
+			found = append(found, job)
+		}
+		return found
+	}
+}
+
+func TestTestsAPolicyOnTheFileOfEachAgentThatHasIt(t *testing.T) {
+	program, jobs := everySimulation(t)
+	files := map[policy.BoxRef]string{}
+	var policies []policy.ClusterPolicy
+	r := start(t, server.Options{
+		Simulator: program,
+		PolicyFile: func(_ context.Context, box policy.BoxRef) (string, bool, error) {
+			file, ok := files[box]
+			return file, ok, nil
+		},
+		Policies: func(context.Context) ([]policy.ClusterPolicy, error) { return policies, nil },
+	})
+	fleetText := r.source.Current().Text
+	agents := []policy.BoxRef{
+		{Namespace: "research", Name: "atlas"}, {Namespace: "support", Name: "echo"},
+		{Namespace: "ai-agents", Name: "scout"}, {Namespace: "lab", Name: "twice"},
+	}
+	files[agents[0]] = fleetText
+	files[agents[1]] = fleetText + "\nguard of another tool"
+	files[agents[2]] = "the policy of scout"
+	files[agents[3]] = "another policy\nscout with a rule that the operator renamed"
+	policies = []policy.ClusterPolicy{
+		{Name: "fleet", Text: fleetText, Fleet: true, Agents: agents[:2]},
+		{Name: "scout", Text: "the policy of scout", Agents: agents[2:]},
+		{Name: "a-guard", Text: "guard of another tool", Guard: true, Agents: agents[1:2]},
+	}
+	profiles := []map[string]string{}
+	for i, agent := range agents {
+		name := fmt.Sprintf("box-%d", i+1)
+		profiles = append(profiles, map[string]string{"boxName": name, "name": agent.Name, "group": agent.Namespace, "agent": "codex"})
+		box := boxtest.Box{Name: name, Run: "run-" + name}
+		require.Equal(t, http.StatusOK, r.otlp("/v1/logs", box.Logs(t, boxtest.Request(nil))).status)
+	}
+	require.Equal(t, http.StatusOK, r.post("/api/profiles", encoded(t, map[string]any{"profiles": profiles})).status)
+	require.NoError(t, r.hub.ReadFiles(context.Background()))
+	require.NoError(t, r.hub.ReadPolicies(context.Background()))
+	type tested struct {
+		Boxes    []string
+		Untested []string
+		Calls    [][3]int64
+	}
+	replay := func(body map[string]string) (found tested) {
+		answer := r.post("/api/change/replay", encoded(t, body))
+		require.Equal(t, http.StatusOK, answer.status, answer.body)
+		require.NoError(t, json.Unmarshal([]byte(answer.body), &found))
+		return found
+	}
+
+	fleet := replay(map[string]string{"text": "// draft\n"})
+
+	assert.ElementsMatch(t, []string{"box-1", "box-2"}, fleet.Boxes, "only the agents that have the fleet policy")
+	assert.Len(t, fleet.Calls, 2)
+	assert.Empty(t, fleet.Untested)
+	run := jobs()
+	require.Len(t, run, 2, "one run for each policy file")
+	assert.Equal(t, fleetText, run[0].Baseline)
+	assert.Equal(t, "// draft\n", run[0].Candidate)
+	assert.Equal(t, fleetText+"\nguard of another tool", run[1].Baseline)
+	assert.Equal(t, "// draft\n\nguard of another tool", run[1].Candidate, "the guard stays in the tested file")
+
+	scout := replay(map[string]string{"text": "a draft of scout", "policy": "scout"})
+
+	assert.Equal(t, []string{"box-3"}, scout.Boxes)
+	assert.Equal(t, []string{"twice"}, scout.Untested, "the hub cannot find the policy in the file of this agent")
+	run = jobs()
+	require.Len(t, run, 3)
+	assert.Equal(t, "the policy of scout", run[2].Baseline)
+	assert.Equal(t, "a draft of scout", run[2].Candidate, "the hosts of the map belong to the fleet policy only")
+
+	for _, name := range []string{"a-guard", "gone"} {
+		answer := r.post("/api/change/replay", encoded(t, map[string]string{"text": "x", "policy": name}))
+		assert.Equal(t, http.StatusBadRequest, answer.status, name)
+	}
+
+	draft := r.post("/api/change/draft", `{"leaveOut":[],"policy":"scout"}`)
+	require.Equal(t, http.StatusOK, draft.status, draft.body)
+	var made struct {
+		Report discovery.Report
+		Base   string
+	}
+	require.NoError(t, json.Unmarshal([]byte(draft.body), &made))
+	assert.Equal(t, 1, made.Report.Decisions, "the draft comes from the calls of the agents of the policy")
+	assert.True(t, strings.HasPrefix(made.Base, "the policy of scout"), made.Base)
 }

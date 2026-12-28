@@ -50,3 +50,21 @@ func TestJudgesEachBoxByTheFileOfTheBoxOperator(t *testing.T) {
 	require.Error(t, r.hub.ReadFiles(context.Background()))
 	assert.Equal(t, wanted, texts(), "the files stay when the cluster cannot be read")
 }
+
+func TestShowsThePoliciesOfTheBoxOperator(t *testing.T) {
+	policies := []policy.ClusterPolicy{{Name: "scout", Text: "own", Agents: []policy.BoxRef{}}}
+	var failure error
+	r := start(t, server.Options{Policies: func(context.Context) ([]policy.ClusterPolicy, error) {
+		return policies, failure
+	}})
+	require.Equal(t, http.StatusOK, r.post("/api/profiles",
+		`{"profiles":[{"boxName":"box-1","name":"scout","group":"ai-agents","agent":"codex"}]}`).status)
+
+	require.NoError(t, r.hub.ReadFiles(context.Background()), "a hub can read the policies and no files")
+	require.NoError(t, r.hub.ReadPolicies(context.Background()))
+	assert.Equal(t, policies, r.snapshot().Policies)
+
+	failure = errors.New("the cluster is away")
+	require.Error(t, r.hub.ReadPolicies(context.Background()))
+	assert.Equal(t, policies, r.snapshot().Policies, "the policies stay when the cluster cannot be read")
+}

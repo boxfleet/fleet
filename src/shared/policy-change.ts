@@ -31,6 +31,8 @@ export interface PolicyReplay {
   boxVersion: string
   rev: number
   boxes: string[]
+  /** The agents that have the policy, but whose calls the hub could not judge. */
+  untested?: string[]
   kinds: CallKind[]
   /** For each call: its time, an index in `boxes` and an index in `kinds`. */
   calls: [number, number, number][]

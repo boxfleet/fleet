@@ -134,12 +134,20 @@ The image above works only under `/fleet/`. For a hub at the root of its own add
 
 ## Limits
 
-- The **Policy** and **Test a policy** tabs, and the buttons that block or allow a host, show and change `fleet`
-  only. A box that names another policy does not get those changes.
+- The **Policy** tab lists every policy and guard of the cluster, with the agents that loaded each one. It changes
+  `fleet` only: another policy opens in **Rules**, and a guard of Fleet changes in **Attack paths**.
+- The **Test a policy** tab tests `fleet` or another policy that you select. It tests each agent on the policy file
+  that the operator wrote for it, so the guards and the other policies of the agent are in the test. It names an
+  agent that it cannot test: that agent has the policy in a file where the hub cannot find its text, because the
+  operator gave one of its rules another name. For another policy than `fleet`, the tab makes the draft from what the
+  agents used, and you apply the result in **Rules**. It does not test a guard.
+- The buttons that block or allow a host change `fleet` only. A box that names another policy does not get those
+  changes.
 - The hub can change the `BoxPolicy` `fleet` and its own guards, and nothing else. It reads the ConfigMap
-  `<agent>-box` of each box, which also holds the `box.toml` of the agent. It does not read `Box` or `BoxReport`
-  objects.
-- The hub reads the policy files every 10 seconds, so a box can show as pending for that time after a change.
+  `<agent>-box` of each box, which also holds the `box.toml` of the agent, and it lists the `BoxPolicy` and
+  `BoxReport` objects. It does not read `Box` objects.
+- The hub reads the policy files and the policies every 10 seconds, so a box can show as pending for that time
+  after a change. An agent is in the list of a policy when the operator reports that it loaded the policy.
 - When the cluster refuses a change, the hub keeps the revision and returns an error. The next change sends the
   newest revision.
 - The base policy in `hub.yaml` is `policy/base.dw` plus one rule for `/dev/null`, which the example agents write to.
