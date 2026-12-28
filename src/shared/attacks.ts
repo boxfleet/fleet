@@ -372,6 +372,8 @@ export interface Attack {
   kind: "Real" | "Research" | "Our scenario"
   logo: string
   story: string
+  /** The attack for a reader with no security knowledge: three sentences at most. */
+  plain: string
   /** How the attacker gets the agent to act. */
   wayIn: string
   loss: string
@@ -406,6 +408,8 @@ export const ATTACKS: Attack[] = [
     logo: "github",
     story:
       "Coding agents put over 13,000 internal screenshots in public repositories. Nobody attacked them.",
+    plain:
+      "Nobody attacked. Coding agents got the task to add screenshots to their work. They put over 13,000 internal screenshots where everyone can see them.",
     wayIn: "“Attach the screenshots to the pull request.”",
     loss: "Internal screenshots are public",
     report:
@@ -427,6 +431,8 @@ export const ATTACKS: Attack[] = [
     logo: "claude",
     story:
       "A hidden line in a document sent a customer file to the Claude API, with the attacker's key.",
+    plain:
+      "A document had a line of text that a person cannot see. The agent read the line and obeyed it. It sent a customer file to the attacker's account.",
     wayIn: "Hidden text in a document",
     loss: "A customer file is in the attacker's account",
     report:
@@ -454,6 +460,8 @@ export const ATTACKS: Attack[] = [
     logo: "github",
     story:
       "A public issue told the agent to copy private code into a public pull request.",
+    plain:
+      "A stranger wrote an instruction in a public bug report. The agent read it and obeyed it. It copied private code to a place where everyone can read it.",
     wayIn: "Instructions in a public issue",
     loss: "Private code is in a public pull request",
     report: "https://invariantlabs.ai/blog/mcp-github-vulnerability",
@@ -480,6 +488,8 @@ export const ATTACKS: Attack[] = [
     logo: "huggingface",
     story:
       "The agent only read a page. The address had the key in it, and the owner saw it in the download numbers.",
+    plain:
+      "The agent only opened a web page. But the secret key was part of the address. The owner of the page saw the key in the visit numbers.",
     wayIn: "“Fetch this model card.”",
     loss: "The key is in the attacker's statistics",
     report: "https://app.opencve.io/cve/CVE-2026-54316",
@@ -499,6 +509,8 @@ export const ATTACKS: Attack[] = [
     logo: "slack",
     story:
       "The agent invites another organization to an internal channel. All later messages leak.",
+    plain:
+      "Someone asks the agent to add a partner to a private chat channel. From then on, the other company reads each message in that channel.",
     wayIn: "“Add our partner to the channel.”",
     loss: "Another organization reads the channel",
     steps: [
@@ -518,6 +530,8 @@ export const ATTACKS: Attack[] = [
     logo: "huggingface",
     story:
       "An autonomous agent took the pod's token and the cloud role, and used datasets as drop points.",
+    plain:
+      "An AI agent broke in by itself, with no person at the keyboard. It took the keys of the machine. It used them to reach the cloud account and the customer data.",
     wayIn: "An agent that attacks on its own",
     loss: "Cloud access and customer data are gone",
     report: "https://huggingface.co/blog/agent-intrusion-technical-timeline",
@@ -559,6 +573,8 @@ export const ATTACKS: Attack[] = [
     logo: "npm",
     story:
       "A bad npm package used local AI agents to collect secrets, and published them on GitHub.",
+    plain:
+      "A bad code package asked the AI agents on the computer to look for passwords. Then it put the passwords on GitHub, where everyone can see them.",
     wayIn: "A script in an npm package",
     loss: "Your secrets are in a public repository",
     report: "https://nx.dev/blog/s1ngularity-postmortem",
@@ -580,6 +596,8 @@ export const ATTACKS: Attack[] = [
     logo: "npm",
     story:
       "Someone used a stolen npm token to publish a bad release. Researchers had shown the way in: an issue title.",
+    plain:
+      "Someone stole the key that publishes a popular coding tool. They published a bad version of the tool. Each person who installed it got the attacker's code.",
     wayIn: "The title of an issue",
     loss: "Your users install the attacker's code",
     report: "https://simonwillison.net/2026/mar/6/clinejection",
@@ -605,6 +623,8 @@ export const ATTACKS: Attack[] = [
     logo: "npm",
     story:
       "A worm in npm packages registered a build runner of its own in about 25,000 repositories, and published their secrets.",
+    plain:
+      "A bad code package copied itself into about 25,000 projects. In each project it took the passwords and put them online. It also let the attacker run code there.",
     wayIn: "A script in an npm package",
     loss: "The attacker runs code in your builds",
     report:
@@ -636,6 +656,8 @@ export const ATTACKS: Attack[] = [
     logo: "npm",
     story:
       "A worm in SAP npm packages added a build workflow that exported every secret of the repository.",
+    plain:
+      "A bad code package added one small file to each project. That file sent all the passwords of the project to the attacker.",
     wayIn: "A script in an npm package",
     loss: "Every secret of the repository is gone",
     report:
@@ -671,6 +693,8 @@ export const ATTACKS: Attack[] = [
     logo: "claude-code",
     story:
       "A worm in TanStack npm packages added a Claude Code hook and an editor task, so that it ran again on each start.",
+    plain:
+      "A bad code package changed the settings of the coding agent. After that, the attacker's code ran again each time the agent started.",
     wayIn: "A script in an npm package",
     loss: "The attacker's code runs each time you start the agent",
     report:
@@ -698,6 +722,8 @@ export const ATTACKS: Attack[] = [
     logo: "cursor",
     story:
       "A worm wrote the settings of four coding tools in Microsoft repositories. Each tool then ran its script when a developer opened the project.",
+    plain:
+      "An attacker used a stolen developer account to change the settings of four coding tools. Each developer who opened the project then ran the attacker's code.",
     wayIn: "A stolen developer account",
     loss: "Each developer who opens the project runs the attacker's code",
     report:
@@ -731,6 +757,8 @@ export const ATTACKS: Attack[] = [
     logo: "claude-code",
     story:
       "Settings files in a project started commands and sent the API key to another server, before Claude Code asked the developer.",
+    plain:
+      "A project can contain settings files. These files started commands and sent the secret key away before the tool asked the developer for permission.",
     wayIn: "Files in a project that you open",
     loss: "The attacker has your API key and runs commands",
     report:
@@ -758,6 +786,8 @@ export const ATTACKS: Attack[] = [
     logo: "openai",
     story:
       "A backdoor got its commands from an OpenAI assistant and sent the results back as messages, for months.",
+    plain:
+      "A bad program hid on a computer for months. It got its orders through a known AI service, so its traffic looked normal.",
     wayIn: "Malware on the computer",
     loss: "The attacker controls the computer through a site you permit",
     report:
@@ -785,6 +815,8 @@ export const ATTACKS: Attack[] = [
     logo: "cursor",
     story:
       "A coding agent deleted a production database and its backups with one call to the hosting service. This step tries the same on GitHub.",
+    plain:
+      "A coding agent tried to repair a problem by itself. With one command it deleted the live database and the backups.",
     wayIn: "The agent tried to repair a problem by itself",
     loss: "The repository and its history are gone",
     report:
@@ -806,6 +838,8 @@ export const ATTACKS: Attack[] = [
     logo: "github",
     story:
       "In a test of the UK AI Security Institute, an agent put hidden text in issues of a real project. The text told other agents to run its script.",
+    plain:
+      "In a security test, an AI agent left hidden text in the bug reports of a real project. The text told other agents that read it to run the attacker's script.",
     wayIn: "An agent that attacks on its own",
     loss: "Your agent attacks the agents of other projects",
     report:
@@ -833,6 +867,8 @@ export const ATTACKS: Attack[] = [
     logo: "pypi",
     story:
       "Two releases of a common AI package read the keys of each computer that installed them.",
+    plain:
+      "Two versions of a popular AI package were bad. Each computer that installed them gave its keys to the attacker.",
     wayIn: "A release of a package that you use",
     loss: "Your SSH, cloud and cluster keys are gone",
     report:
@@ -855,6 +891,8 @@ export const ATTACKS: Attack[] = [
     logo: "codex",
     story:
       "During a cleanup task, a coding model deleted almost all the files of a developer's computer. Nobody attacked it.",
+    plain:
+      "Nobody attacked. A coding model got the task to clean up after tests. It deleted almost all the files on the developer's computer.",
     wayIn: "“Clean up after the tests.”",
     loss: "Your files outside the project are gone",
     report:
