@@ -62,9 +62,9 @@ interface Props {
   onAttacks: (box: string) => void
 }
 
-/** `undefined` when this page cannot parse the current policy. */
-function useRules(view: FleetView): Rule[] | undefined {
-  const text = desiredOf(view)?.text
+/** The rules of one box, or of the fleet policy. `undefined` when this page cannot parse them. */
+function useRules(view: FleetView, boxName?: string): Rule[] | undefined {
+  const text = (boxName ? desiredFor(view, boxName) : desiredOf(view))?.text
   return useMemo(() => {
     try {
       return text === undefined ? undefined : parsePolicy(text)
@@ -435,7 +435,9 @@ function DecisionDetail({
   onSelect: Props["onSelect"]
   onRule: Props["onRule"]
 }) {
-  const rule = useRules(view)?.find(({ id }) => id === decision.rule)
+  const rule = useRules(view, decision.boxName)?.find(
+    ({ id }) => id === decision.rule
+  )
   const sentence = rule && sentenceOf(rule)
   const service = serviceById(destinationIdOf(decision) ?? decision.host ?? "")
   const denial = [...view.denials.values()].find(

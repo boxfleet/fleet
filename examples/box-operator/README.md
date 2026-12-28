@@ -78,9 +78,12 @@ In **Attack paths**, a draft rule that a copy tested has three targets:
 | **All agents** in **Publish to more** | A new revision of `fleet`, as before |
 
 The same menu takes the rule away again: clear a box, and publish. A guard can only forbid, and it needs an operator
-that serves `BoxPolicy` `v1alpha2`. The hub knows the policy file of each box, the revision and then its guards by
-name, so a box with a guard still counts as enforced. A guard that the hub did not write changes that file, and the box
-then shows as pending.
+that serves `BoxPolicy` `v1alpha2`.
+
+The operator owns what a box loads. It writes the policy file of each box, its policy and then its guards, to the
+ConfigMap `<agent>-box`, and the hub reads that file. So the hub judges each box by its own rules: a box with a guard,
+a guard that another tool wrote, and a box that names another policy than `fleet` all count as enforced when they
+loaded their file. A box whose file still holds an earlier revision of `fleet` shows as pending.
 
 ## Attack a copy
 
@@ -131,10 +134,12 @@ The image above works only under `/fleet/`. For a hub at the root of its own add
 
 ## Limits
 
-- A box shows the current revision only when `fleet` is its whole policy. A guard policy of the operator adds text
-  to the policy file of a box, so the box reports a different digest, and the hub shows that box as not current.
-- A box that names another policy sends its records too. The hub shows it, and shows it as not current.
-- The hub can change the `BoxPolicy` `fleet` and nothing else. It does not read `Box` or `BoxReport` objects.
+- The **Policy** and **Test a policy** tabs, and the buttons that block or allow a host, show and change `fleet`
+  only. A box that names another policy does not get those changes.
+- The hub can change the `BoxPolicy` `fleet` and its own guards, and nothing else. It reads the ConfigMap
+  `<agent>-box` of each box, which also holds the `box.toml` of the agent. It does not read `Box` or `BoxReport`
+  objects.
+- The hub reads the policy files every 10 seconds, so a box can show as pending for that time after a change.
 - When the cluster refuses a change, the hub keeps the revision and returns an error. The next change sends the
   newest revision.
 - The base policy in `hub.yaml` is `policy/base.dw` plus one rule for `/dev/null`, which the example agents write to.

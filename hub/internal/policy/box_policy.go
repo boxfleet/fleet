@@ -25,6 +25,7 @@ const (
 	fieldManager   = "strands-fleet"
 	serviceAccount = "/var/run/secrets/kubernetes.io/serviceaccount"
 	applyTimeout   = 15 * time.Second
+	maxPolicyFile  = 1 << 20
 	maxErrorText   = 2048
 )
 
@@ -61,6 +62,43 @@ func InCluster(env func(string) string) (*Cluster, error) {
 			return strings.TrimSpace(string(token)), err
 		},
 	}, nil
+}
+
+// PolicyFile returns the policy file that the Box Operator wrote for a box: its policy, then its
+// guards, of any owner. It is false for a box that the operator does not run.
+func (c *Cluster) PolicyFile(ctx context.Context, box BoxRef) (string, bool, error) {
+	target := fmt.Sprintf("%s/api/v1/namespaces/%s/configmaps/%s-box",
+		c.URL, url.PathEscape(box.Namespace), url.PathEscape(box.Name))
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return "", false, err
+	}
+	token, err := c.Token()
+	if err != nil {
+		return "", false, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	response, err := c.Client.Do(request)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode == http.StatusNotFound {
+		return "", false, nil
+	}
+	if response.StatusCode != http.StatusOK {
+		reason, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorText))
+		return "", false, fmt.Errorf("read the policy file of %s/%s: %s: %s",
+			box.Namespace, box.Name, response.Status, strings.TrimSpace(string(reason)))
+	}
+	var config struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxPolicyFile)).Decode(&config); err != nil {
+		return "", false, err
+	}
+	file, ok := config.Data["policy.dw"]
+	return file, ok, nil
 }
 
 // BoxPolicySource publishes the newest revision of another source as one BoxPolicy. The Box

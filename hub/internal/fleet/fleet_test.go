@@ -358,3 +358,54 @@ func TestADeltaHasTheGuardsWhenAGuardAProfileOrTheRevisionChanges(t *testing.T) 
 	delta, _ = f.TakeDelta()
 	assert.Nil(t, delta.Guards, "a delta with no such change leaves them out")
 }
+
+func TestTheFileOfTheBoxOperatorIsThePolicyOfABox(t *testing.T) {
+	f, _ := newFleet()
+	f.Publish(policy.Revision{Rev: 1, Text: "first\n", Digest: policy.DigestOf("first\n")})
+	f.Publish(policy.Revision{Rev: 2, Text: "second\n", Digest: policy.DigestOf("second\n")})
+	f.SetGuards([]policy.Guard{{Name: "fleet-a-namespaces", Text: "guard", Namespaces: []string{"late"}}})
+	for box, group := range map[string]string{
+		"same": "research", "guarded": "support", "other": "ai-agents", "late": "late", "unknown": "lab",
+	} {
+		f.Register(fleet.Profile{BoxName: box, Name: box, Group: group})
+	}
+	f.Register(fleet.Profile{BoxName: "sim", Name: "sim", Group: "research", Simulated: true})
+
+	f.SetFiles(map[policy.BoxRef]string{
+		{Namespace: "research", Name: "same"}:   "second\n",
+		{Namespace: "support", Name: "guarded"}: "second\n\nguard of another tool",
+		{Namespace: "ai-agents", Name: "other"}: "the policy of another team",
+		{Namespace: "late", Name: "late"}:       "first\n\nguard",
+		{Namespace: "research", Name: "sim"}:    "never read",
+	})
+
+	delta, _ := f.TakeDelta()
+	texts := map[string]string{}
+	for _, own := range delta.BoxPolicies {
+		texts[own.Box] = own.Text
+		assert.Equal(t, policy.DigestOf(own.Text), own.Digest)
+	}
+	assert.Equal(t, map[string]string{
+		"guarded": "second\n\nguard of another tool",
+		"other":   "the policy of another team",
+		"late":    "second\n\nguard",
+	}, texts, "a box whose file still holds an earlier revision must load the newest one")
+}
+
+func TestADeltaHasTheBoxPoliciesOnlyWhenAFileChanges(t *testing.T) {
+	f, _ := newFleet()
+	f.Publish(policy.Revision{Rev: 1, Text: "first\n"})
+	f.Register(fleet.Profile{BoxName: "box-1", Name: "scout", Group: "ai-agents"})
+	f.TakeDelta()
+	written := map[policy.BoxRef]string{{Namespace: "ai-agents", Name: "scout"}: "own"}
+
+	f.SetFiles(written)
+	delta, changed := f.TakeDelta()
+	require.True(t, changed)
+	assert.Nil(t, delta.Guards, "a hub that cannot guard does not say that it can")
+	require.Len(t, delta.BoxPolicies, 1)
+
+	f.SetFiles(map[policy.BoxRef]string{{Namespace: "ai-agents", Name: "scout"}: "own"})
+	_, changed = f.TakeDelta()
+	assert.False(t, changed)
+}

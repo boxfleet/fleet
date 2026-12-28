@@ -198,11 +198,12 @@ type Snapshot struct {
 
 	// Guards is nil in a hub that cannot give a rule to some boxes only.
 	Guards []policy.Guard `json:"guards,omitzero"`
-	// BoxPolicies has the boxes that a guard reaches. Every other box must load the newest revision.
+	// BoxPolicies has the boxes that must load another text than the newest revision: a guard reaches
+	// them, or the Box Operator gives them another policy.
 	BoxPolicies []BoxPolicy `json:"boxPolicies,omitzero"`
 }
 
-// BoxPolicy is the policy that one box must load: the newest revision, then the guards of the box.
+// BoxPolicy is the policy that one box must load. Only its text and its digest are its own.
 type BoxPolicy struct {
 	Box string `json:"box"`
 	policy.Revision
@@ -236,7 +237,7 @@ func (d Delta) empty() bool {
 	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Routes)+
 		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions)+
 		len(d.Findings)+len(d.Sensors)+len(d.Copies)+len(d.WayIns) == 0 &&
-		d.Copyable == nil && d.TestableWayIns == nil && d.Guards == nil
+		d.Copyable == nil && d.TestableWayIns == nil && d.Guards == nil && d.BoxPolicies == nil
 }
 
 // Status is what a restarted hub cannot learn again.

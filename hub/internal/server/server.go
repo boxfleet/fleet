@@ -21,6 +21,7 @@ import (
 const (
 	flushEvery     = 100 * time.Millisecond
 	heartbeatEvery = 2 * time.Second
+	readFilesEvery = 10 * time.Second
 )
 
 type Options struct {
@@ -32,6 +33,9 @@ type Options struct {
 	Simulator string
 	// Guards gives a rule to some boxes only, or is nil in a hub that writes no BoxPolicy.
 	Guards *policy.GuardStore
+	// PolicyFile reads the policy file that the Box Operator wrote for a box, or is nil in a hub
+	// beside no operator.
+	PolicyFile func(context.Context, policy.BoxRef) (string, bool, error)
 }
 
 type Hub struct {
@@ -70,6 +74,9 @@ func (h *Hub) Run(ctx context.Context) {
 	flush, heartbeat := time.NewTicker(flushEvery), time.NewTicker(heartbeatEvery)
 	defer flush.Stop()
 	defer heartbeat.Stop()
+	if h.options.PolicyFile != nil {
+		go h.followFiles(ctx)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -81,6 +88,58 @@ func (h *Hub) Run(ctx context.Context) {
 			h.beat()
 		}
 	}
+}
+
+// followFiles keeps the policy file of each box as the Box Operator wrote it. The operator owns
+// what a box loads, so the hub reads the result and does not build it again.
+func (h *Hub) followFiles(ctx context.Context) {
+	ticker := time.NewTicker(readFilesEvery)
+	defer ticker.Stop()
+	problem := ""
+	for {
+		err := h.ReadFiles(ctx)
+		if next := errorText(err); next != problem && ctx.Err() == nil {
+			if problem = next; err != nil {
+				log.Printf("cannot read the policy files of the boxes: %v", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// ReadFiles keeps the files that it has when one cannot be read.
+func (h *Hub) ReadFiles(ctx context.Context) error {
+	h.mu.Lock()
+	boxes := h.fleet.RealBoxes()
+	h.mu.Unlock()
+	written := map[policy.BoxRef]string{}
+	for _, box := range boxes {
+		if _, known := written[box]; known || box.Namespace == "" || box.Name == "" {
+			continue
+		}
+		file, ok, err := h.options.PolicyFile(ctx, box)
+		if err != nil {
+			return err
+		}
+		if ok {
+			written[box] = file
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fleet.SetFiles(written)
+	return nil
 }
 
 func (h *Hub) Status() fleet.Status {
