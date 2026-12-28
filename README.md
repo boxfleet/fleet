@@ -23,7 +23,7 @@ send their OpenTelemetry records straight to the hub.
 
 The recording shows [real boxes on Kubernetes](docs/run-real-boxes.md#run-real-boxes-on-kubernetes). It is cut and
 sped up in places. The screenshots show the simulated boxes that `npm run demo` starts, except those of Attack paths
-and Policy, which show real boxes.
+and Policy, which show real boxes. The recording and the picture of Attack paths are from when Fleet had eight attacks.
 
 ## What you can do
 
@@ -32,9 +32,10 @@ and Policy, which show real boxes.
 | Live | Watch traffic on the map or in 3D. Click boxes and apps to focus on them, or filter by team and by denied traffic. The filter is in the URL, so you can share the view |
 | Blocked | See what the policy denies, one row for each box, target and rule, with a count and a 15-minute trend. Actions that log-only mode let through come first |
 | Observed | See where the network differs from what Box reports. Needs the [Go hub](hub/README.md) and Box Sensor |
-| Attack paths | See which of 18 documented attacks would get through each agent's policy. Attack a copy of an agent to test it, then close a gap with a draft rule |
+| Attack paths | See which of 18 attacks would get through each agent's policy. Attack a copy of an agent to test it, then close a gap with a draft rule |
 | Fleet | See the status of each box and how many attacks get through |
 | Policy | Read what agents can reach in plain words and how much they use it, or read the source with highlighting. While you edit, the page lists the hosts and attacks that the draft changes |
+| Test a policy | See which calls of your agents a new policy would stop, [before you publish it](#test-a-policy-before-you-publish-it). Needs the Go hub |
 
 ![Boxes on the left, apps on the right, and the policy between them](docs/images/live-map.webp)
 
@@ -44,31 +45,31 @@ and Policy, which show real boxes.
 | **Preview a block.** Who loses access, before you publish.<br>![Two boxes that a block of Dropbox would stop](docs/images/block-preview.webp) | **Simulate an attack.** The shield stops an npm upload.<br>![The camera close to one box while its shield stops a call](docs/images/attack-story.webp) |
 | **Blocked.** What the policy denies, and why.<br>![Denied calls in three groups](docs/images/blocked.webp) | **Policy.** What agents can reach, in plain words.<br>![Apps that the policy permits, and the rollout for each box](docs/images/policy.webp) |
 
-[All features](docs/features.md) explains each one, with the attack simulation and Box Sensor.
+[Features](docs/features.md) says more about them, about the attack simulation and about Box Sensor.
 
 ## Quick start
 
 You need Node 24. This starts Fleet with twelve simulated boxes, so there is something to see at once:
 
 ```bash
+git clone https://github.com/boxfleet/fleet.git
+cd fleet
 npm install
 npm run demo
 ```
 
-Open http://localhost:5188. For your own boxes, stop the demo and run `npm run dev`.
+Open http://localhost:5188. The boxes send records in Box's format, and the UI marks them as simulated. The demo keeps
+its policy and its status in `data/demo/`, apart from those of your real boxes.
 
-With `npm run dev`, the page shows the boxes that report to the hub, and nothing else. To see one,
-[run a real box](docs/run-real-boxes.md#run-a-real-box), [run a few on Kubernetes](docs/run-real-boxes.md#run-real-boxes-on-kubernetes) or
+For your own boxes, stop the demo, because both use the same ports, and run `npm run dev`. The page then shows the boxes
+that report to the hub, and nothing else. To see one, [run a real box](docs/run-real-boxes.md#run-a-real-box),
+[run a few on Kubernetes](docs/run-real-boxes.md#run-real-boxes-on-kubernetes) or
 [connect your own](#connect-your-own-box). `npm run dev` starts two processes:
 
 | Process | What it does |
 | --- | --- |
 | `hub` | Receives OTLP on `127.0.0.1:4318`, keeps the fleet state in memory, stores policy revisions and box status in `data/` |
 | `web` | The Vite dev server |
-
-`npm run demo` adds twelve simulated boxes, which send records in Box's format. The UI marks them as simulated. The
-demo keeps its policy and its status in `data/demo/`, apart from those of your real boxes. Stop `npm run dev` first,
-because both use the same ports.
 
 > [!WARNING]
 > The hub has no login. By default it listens on your own machine only. Do not set `HUB_HOST` to a public address:
@@ -126,7 +127,8 @@ and the call counts per destination. The hub forgets a box after 24 hours withou
 - Box does not resend failed exports, so counts can be low.
 - The hub has no authentication. It binds to loopback and rejects other Host and Origin values.
 - Any local process can send records with any box name, so the names and counts are not proof of identity.
-- Tested with Box v0.4.1 on macOS and in pods on a local kind cluster.
+- Tested with Box v0.4.1 on macOS, and in pods on a local kind cluster (arm64), also with the Box Operator. Not tested on
+  Linux outside a cluster.
 
 ## Develop
 
@@ -141,13 +143,13 @@ version, run `npx tsx scripts/pin-box-format.ts <git ref>`.
 
 The hub and the simulator have their own tests: `make -C hub test` and `make -C simulator test`.
 
-## Projects that work together
+## Related projects
 
 | Project | What it does |
 | --- | --- |
 | [Strands Box Operator](https://github.com/boxfleet/strands-box-operator) | Runs each agent in a Strands Box on Kubernetes and changes its policy while it runs. |
 | **Strands Fleet** (this one) | Shows live what each agent calls and what its policy denies. |
-| [Box Sensor](https://github.com/boxfleet/sensor) | Sees each connection of a box in the kernel, also one that goes around Box. |
+| [Box Sensor](https://github.com/boxfleet/sensor) | Sees each TCP connection of a box in the kernel, also one that goes around Box. |
 | [boxtester](https://github.com/boxtester-dev/boxtester) | Tests your sandbox settings on your machine and in CI. |
 
 ## Third-party files
