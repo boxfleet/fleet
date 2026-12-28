@@ -9,7 +9,6 @@ export const MANAGE =
   BASE === ""
     ? []
     : [
-        { name: "Boxes", href: "/#boxes" },
-        { name: "Policies", href: "/#policies" },
-        { name: "Reports", href: "/#reports" },
+        { name: "Agents", href: "/#agents" },
+        { name: "Rules", href: "/#rules" },
       ]
