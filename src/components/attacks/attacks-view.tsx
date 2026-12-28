@@ -203,8 +203,10 @@ function BoxAttacks({
   if (!("attacks" in reading) || !("attacks" in shown))
     return (
       <p className="grid flex-1 place-items-center px-6 pb-10 text-center text-muted-foreground">
-        {"reason" in reading && reading.reason} So the page cannot tell which
-        attacks get through.
+        {"reason" in reading && reading.reason}{" "}
+        {"isApplying" in reading && reading.isApplying
+          ? "This takes a few seconds."
+          : "So the page cannot tell which attacks get through."}
       </p>
     )
 

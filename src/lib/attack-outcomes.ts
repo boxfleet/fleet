@@ -125,6 +125,8 @@ export interface Reading {
 
 export interface Unreadable {
   reason: string
+  /** The hub reads the new file of the agent within seconds. */
+  isApplying?: boolean
 }
 
 interface Known {
@@ -146,7 +148,8 @@ export function readBox(
   const revision = loadedBy(policies, box.run)
   if (!revision)
     return {
-      reason: "The hub does not have the policy that this agent loaded.",
+      reason: "We are applying your policy to prevent the next attack.",
+      isApplying: true,
     }
   const loaded = rulesOf(revision)
   if (!loaded)
