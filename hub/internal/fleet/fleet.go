@@ -91,6 +91,8 @@ type Fleet struct {
 	WayIns         *WayIns
 	copyable       []string
 	testableWayIns []string
+	guards         []policy.Guard
+	guardsChanged  bool
 
 	changedRuns     *set
 	removedRuns     *set
@@ -172,6 +174,7 @@ func (f *Fleet) Register(profile Profile) {
 	f.profiles.set(profile.BoxName, profile)
 	f.profiles.trim(maxProfiles)
 	f.changedProfiles.set(profile.BoxName, struct{}{})
+	f.guardsChanged = f.guards != nil
 }
 
 // Refuse records a refusal that the operator saw, because Box exits before it can report one.
@@ -219,6 +222,29 @@ func distinct(names []string) []string {
 func (f *Fleet) Publish(revision policy.Revision) {
 	f.revisions = append(f.revisions, revision)
 	f.newRevisions = append(f.newRevisions, revision)
+	f.guardsChanged = f.guards != nil
+}
+
+// SetGuards takes every guard. A list that is not nil says that this hub can guard.
+func (f *Fleet) SetGuards(guards []policy.Guard) {
+	f.guards, f.guardsChanged = guards, true
+}
+
+// boxPolicies never returns nil, because a delta leaves out a nil list.
+func (f *Fleet) boxPolicies() []BoxPolicy {
+	policies := []BoxPolicy{}
+	if len(f.guards) == 0 || len(f.revisions) == 0 {
+		return policies
+	}
+	newest := f.revisions[len(f.revisions)-1]
+	for _, profile := range f.profiles.values() {
+		// The Box Operator names a box by its namespace, which is its group here, and its name.
+		box := policy.BoxRef{Namespace: profile.Group, Name: profile.Name}
+		if wanted, ok := policy.ForBox(newest, f.guards, box); ok && !profile.Simulated {
+			policies = append(policies, BoxPolicy{Box: profile.BoxName, Revision: wanted})
+		}
+	}
+	return policies
 }
 
 func (f *Fleet) Snapshot() Snapshot {
@@ -239,6 +265,10 @@ func (f *Fleet) Snapshot() Snapshot {
 		Copyable:       f.copyable,
 		WayIns:         f.WayIns.all(),
 		TestableWayIns: f.testableWayIns,
+		Guards:         f.guards,
+	}
+	if f.guards != nil {
+		snapshot.BoxPolicies = f.boxPolicies()
 	}
 	for _, run := range f.runs.all {
 		snapshot.Runs = append(snapshot.Runs, *run)
@@ -300,6 +330,9 @@ func (f *Fleet) TakeDelta() (Delta, bool) {
 		WayIns:         f.WayIns.takeChanges(),
 		TestableWayIns: f.newTestable,
 	}
+	if f.guardsChanged {
+		delta.Guards, delta.BoxPolicies = f.guards, f.boxPolicies()
+	}
 	for id := range f.changedRuns.all {
 		if run, ok := f.runs.get(id); ok {
 			delta.Runs = append(delta.Runs, *run)
@@ -322,6 +355,7 @@ func (f *Fleet) clearChanges() {
 	f.newDecisions = []Decision{}
 	f.newRevisions = []policy.Revision{}
 	f.newCopyable, f.newTestable = nil, nil
+	f.guardsChanged = false
 }
 
 func (f *Fleet) runOf(id, boxName string, at int64) *Run {

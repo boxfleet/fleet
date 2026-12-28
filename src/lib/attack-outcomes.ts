@@ -17,7 +17,7 @@ import {
   type Enforcement,
   type Revision,
 } from "@/shared/types"
-import type { FleetBox } from "./fleet-model"
+import { loadedBy, type FleetBox } from "./fleet-model"
 
 export type OutcomeState = Prediction["state"]
 
@@ -129,20 +129,21 @@ export interface Unreadable {
 
 interface Known {
   revisions: Revision[]
+  boxPolicies?: Map<string, Revision>
   copies: ReadonlyMap<string, CopyRun>
 }
 
 /** What each attack does to a box. With a draft rule, what it would do. */
 export function readBox(
   box: FleetBox,
-  { revisions, copies }: Known,
+  { copies, ...policies }: Known,
   draft?: GapRule
 ): Reading | Unreadable {
   const { policy } = box.run
   if (!policy) return { reason: "This agent has not reported its policy." }
   if (policy.subject.includes(","))
     return { reason: "This agent loads more than one policy file." }
-  const revision = revisions.findLast((known) => evidenceOf(box.run, known))
+  const revision = loadedBy(policies, box.run)
   if (!revision)
     return {
       reason: "The hub does not have the policy that this agent loaded.",

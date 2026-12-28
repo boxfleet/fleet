@@ -195,6 +195,17 @@ type Snapshot struct {
 	WayIns   []WayInRun `json:"wayIns"`
 	// TestableWayIns has the attacks whose way in a connected script can test.
 	TestableWayIns []string `json:"testableWayIns"`
+
+	// Guards is nil in a hub that cannot give a rule to some boxes only.
+	Guards []policy.Guard `json:"guards,omitzero"`
+	// BoxPolicies has the boxes that a guard reaches. Every other box must load the newest revision.
+	BoxPolicies []BoxPolicy `json:"boxPolicies,omitzero"`
+}
+
+// BoxPolicy is the policy that one box must load: the newest revision, then the guards of the box.
+type BoxPolicy struct {
+	Box string `json:"box"`
+	policy.Revision
 }
 
 type Delta struct {
@@ -216,13 +227,16 @@ type Delta struct {
 	// A delta has these two only when they changed. An empty list says that no script is left.
 	Copyable       []string `json:"copyable,omitzero"`
 	TestableWayIns []string `json:"testableWayIns,omitzero"`
+	// A delta has these two together, when a guard, the revision or a profile changed.
+	Guards      []policy.Guard `json:"guards,omitzero"`
+	BoxPolicies []BoxPolicy    `json:"boxPolicies,omitzero"`
 }
 
 func (d Delta) empty() bool {
 	return len(d.Runs)+len(d.RemovedRuns)+len(d.Profiles)+len(d.Hosts)+len(d.Routes)+
 		len(d.Denials)+len(d.RuleHits)+len(d.Decisions)+len(d.Revisions)+
 		len(d.Findings)+len(d.Sensors)+len(d.Copies)+len(d.WayIns) == 0 &&
-		d.Copyable == nil && d.TestableWayIns == nil
+		d.Copyable == nil && d.TestableWayIns == nil && d.Guards == nil
 }
 
 // Status is what a restarted hub cannot learn again.

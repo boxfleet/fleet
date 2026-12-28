@@ -59,6 +59,8 @@ because both use the same ports.
   the next attack with the arrow keys.
 - **Close a gap.** An attack that gets through offers a draft rule. Attack a copy with that rule to see that it stops the
   attack and that normal work still works, then publish it. An agent has the rule only when it reports the new policy.
+  Beside the [Box Operator](examples/box-operator/README.md#give-a-rule-to-some-agents-only), publish it to one agent,
+  to the agents that you choose, or to a namespace.
 - **Block what nobody uses.** The Policy tab shows the recent calls to each allowed app, next to **Preview a block**.
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
 - **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they

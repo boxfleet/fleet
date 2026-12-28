@@ -6,7 +6,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ageOf, desiredOf, type FleetBox } from "@/lib/fleet-model"
+import { ageOf, desiredFor, type FleetBox } from "@/lib/fleet-model"
 import { countThrough, readBox } from "@/lib/attack-outcomes"
 import type { FleetView } from "@/lib/fleet-store"
 import { evidenceOf } from "@/shared/coverage"
@@ -24,7 +24,6 @@ export function FleetTable({
   boxes: FleetBox[]
   onBox: (runId: string) => void
 }) {
-  const desired = desiredOf(view)
   return (
     <div className="flex-1 overflow-auto px-4 py-4 sm:px-6">
       <Table>
@@ -46,6 +45,7 @@ export function FleetTable({
         </TableHeader>
         <TableBody>
           {boxes.map((box) => {
+            const desired = desiredFor(view, box.run.boxName)
             const evidence = desired && evidenceOf(box.run, desired)
             const reading = readBox(box, view)
             return (

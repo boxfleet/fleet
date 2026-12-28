@@ -81,7 +81,7 @@ export function AttacksView({
         key={box.name}
         view={view}
         box={box}
-        agents={agents.length}
+        agents={agents}
         onPlaying={setPlaying}
         onRule={onRule}
       />
@@ -124,7 +124,7 @@ function BoxAttacks({
 }: {
   view: FleetView
   box: FleetBox
-  agents: number
+  agents: FleetBox[]
   onPlaying: (isPlaying: boolean) => void
   onRule: (id: string) => void
 }) {
@@ -415,7 +415,9 @@ function BoxAttacks({
               attackId={current.id}
               reading={withDraft}
               desired={desired}
+              box={box}
               agents={agents}
+              guards={view.guards}
               canTest={canCopy}
               onTest={() => attack(draft)}
               onClose={() => setDraft(undefined)}

@@ -4,7 +4,9 @@ import type { PolicyDraft, PolicyReplay } from "@/shared/policy-change"
 import { trim } from "@/shared/trim"
 import {
   copyKey,
+  type BoxPolicy,
   type BoxProfile,
+  type BoxRef,
   type BoxRun,
   type CopyRun,
   type Decision,
@@ -12,6 +14,7 @@ import {
   type Finding,
   type FleetDelta,
   type FleetSnapshot,
+  type Guard,
   type HostStat,
   type Revision,
   type Route,
@@ -46,6 +49,10 @@ export interface FleetView {
   /** The latest test of each way in, by the ID of its attack. */
   wayIns: Map<string, WayInRun>
   testableWayIns: string[]
+  /** `undefined` in a hub that cannot give a rule to some boxes only. */
+  guards: Guard[] | undefined
+  /** The policy that a box must load when a guard reaches it, by the box name of its run. */
+  boxPolicies: Map<string, Revision>
 }
 
 let view: FleetView = {
@@ -66,6 +73,8 @@ let view: FleetView = {
   copyable: [],
   wayIns: new Map(),
   testableWayIns: [],
+  guards: undefined,
+  boxPolicies: new Map(),
 }
 /** The hub's clock minus ours, so ages stay right when the two machines disagree. */
 let skew = 0
@@ -88,6 +97,9 @@ function merged<T>(into: Map<string, T>, items: T[], key: (item: T) => string) {
   trim(next, MAX_ENTRIES)
   return next
 }
+
+const byBox = (policies: BoxPolicy[]) =>
+  new Map(policies.map((policy) => [policy.box, policy]))
 
 const routeKey = ({ boxName, host }: Route) => `${boxName} ${host ?? ""}`
 
@@ -120,6 +132,8 @@ function openStream() {
       copyable: snapshot.copyable ?? [],
       wayIns: merged(new Map(), snapshot.wayIns ?? [], (w) => w.attack),
       testableWayIns: snapshot.testableWayIns ?? [],
+      guards: snapshot.guards,
+      boxPolicies: byBox(snapshot.boxPolicies ?? []),
     })
   })
   stream.addEventListener("delta", (event) => {
@@ -148,6 +162,10 @@ function openStream() {
       copyable: delta.copyable ?? view.copyable,
       wayIns: merged(view.wayIns, delta.wayIns ?? [], (w) => w.attack),
       testableWayIns: delta.testableWayIns ?? view.testableWayIns,
+      guards: delta.guards ?? view.guards,
+      boxPolicies: delta.boxPolicies
+        ? byBox(delta.boxPolicies)
+        : view.boxPolicies,
     })
     decisionListeners.forEach((listener) => listener(delta.decisions))
   })
@@ -232,3 +250,15 @@ export const replayPolicy = (text: string) =>
   send<PolicyReplay>("/api/change/replay", { text }, NO_ADVICE)
 export const publishPolicy = (text: string, note: string) =>
   send("/api/policy", { text, note })
+/** Gives a rule to these boxes and namespaces, and takes it from every other one. */
+export const publishGuard = (
+  rule: { id: string; text: string },
+  boxes: BoxRef[],
+  namespaces: string[]
+) =>
+  send<{ guards: Guard[] }>("/api/guards", {
+    rule: rule.id,
+    text: rule.text,
+    boxes,
+    namespaces,
+  })

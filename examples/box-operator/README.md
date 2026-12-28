@@ -8,6 +8,8 @@ operator serves Strands Fleet behind its own sign-in, so the two are one console
 | --- | --- |
 | Hub | Writes each policy revision to one `BoxPolicy`, with the setting `-box-policy` |
 | Operator | Loads that `BoxPolicy` into each running box whose `spec.policyRef` names it |
+| Hub | Writes a rule that only some agents get to a guard `BoxPolicy`, which names those agents or their namespaces |
+| Operator | Adds each guard to the policy file of the boxes that it reaches. No `Box` changes |
 | Operator | Gives each box a telemetry target that points to the hub, with the name and the namespace of the `Box` |
 | Box | Reports the digest of the policy it loaded, which the hub compares with the revision |
 | Gateway | Serves the hub under `/fleet/` to a person who signed in, and checks what that person can do |
@@ -64,6 +66,21 @@ You need a cluster that already runs the Box Operator.
    Open http://localhost:8080. The tabs Live to Test a policy are Strands Fleet, and the tabs Boxes, Policies and
    Reports manage the operator. Block `pypi.org`: in a few seconds each box shows the new revision, and
    `kubectl -n research logs atlas-0` shows `SITE pypi.org BLOCKED` from the same pod.
+
+## Give a rule to some agents only
+
+In **Attack paths**, a draft rule that a copy tested has three targets:
+
+| Target | What the hub writes |
+| --- | --- |
+| **Publish to** the selected agent, or the agents that you choose in **Publish to more** | `fleet-<rule>-boxes`, a guard with `spec.boxes` |
+| A namespace in **Publish to more** | `fleet-<rule>-namespaces`, a guard with `spec.namespaceSelector`. It also reaches agents that start later |
+| **All agents** in **Publish to more** | A new revision of `fleet`, as before |
+
+The same menu takes the rule away again: clear a box, and publish. A guard can only forbid, and it needs an operator
+that serves `BoxPolicy` `v1alpha2`. The hub knows the policy file of each box, the revision and then its guards by
+name, so a box with a guard still counts as enforced. A guard that the hub did not write changes that file, and the box
+then shows as pending.
 
 ## Attack a copy
 

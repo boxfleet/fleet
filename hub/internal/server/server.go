@@ -30,6 +30,8 @@ type Options struct {
 	UI fs.FS
 	// Simulator is a program that compares two policies, or empty in a hub without one.
 	Simulator string
+	// Guards gives a rule to some boxes only, or is nil in a hub that writes no BoxPolicy.
+	Guards *policy.GuardStore
 }
 
 type Hub struct {
@@ -52,6 +54,9 @@ func New(state *fleet.Fleet, source policy.Source, options Options) *Hub {
 		streams: map[*stream]struct{}{},
 	}
 	hub.advisor = newAdvisor(hub.evidence, options.Simulator)
+	if options.Guards != nil {
+		state.SetGuards(options.Guards.All())
+	}
 	source.Follow(func(revision policy.Revision) {
 		hub.mu.Lock()
 		defer hub.mu.Unlock()
