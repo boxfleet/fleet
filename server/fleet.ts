@@ -22,6 +22,7 @@ import type { AttributeValue, Attributes, OtlpRecord } from "./otlp.ts"
 const MAX_RUNS = 2_000
 const MAX_HOSTS = 500
 const MAX_ROUTES = 2_000
+const MAX_OPEN_METHODS = 16
 const MAX_DENIALS = 500
 const MAX_RULES = 500
 const MAX_DECISIONS = 400
@@ -62,6 +63,17 @@ function renew<T>(
   entries.delete(key)
   entries.set(key, value)
   trim(entries, limit)
+}
+
+function openAfter(open: string[], decision: Decision): string[] {
+  const { host, method = "", verdict, enforced } = decision
+  const others = open.filter((one) => one !== method)
+  if (verdict === "permit" || !enforced)
+    return [...others, method].slice(-MAX_OPEN_METHODS)
+  // One denied file or command says nothing about the others.
+  if (!host) return open
+  // Without its connection, no method gets through.
+  return method ? others : []
 }
 
 export class Fleet {
@@ -332,18 +344,22 @@ export class Fleet {
     if (decision.verdict === "deny") this.deny(decision)
   }
 
-  private travel({ boxName, host, verdict }: Decision) {
+  private travel(decision: Decision) {
+    const { boxName, host, verdict } = decision
     const now = this.clock()
     const key = `${boxName} ${host ?? ""}`
-    const { permits, denies } = this.routes.get(key) ?? {
+    const known = this.routes.get(key)
+    const { permits, denies } = known ?? {
       permits: newTrend(now),
       denies: newTrend(now),
     }
+    const open = openAfter(known?.open ?? [], decision)
     const route: Route = {
       boxName,
       host,
       permits: verdict === "permit" ? add(permits, now) : permits,
       denies: verdict === "deny" ? add(denies, now) : denies,
+      ...(open.length > 0 && { open }),
     }
     renew(this.routes, key, route, MAX_ROUTES)
     this.changedRoutes.add(key)

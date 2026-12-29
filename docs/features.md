@@ -12,6 +12,9 @@
 - **Allow a host.** The details of a denied app offer a rule for the exact host.
 - **Follow a block.** The details of a blocked app show which boxes loaded the block. With a sensor, they
   also show which boxes still send data, and those boxes get an amber line on the map.
+- **See a block at once.** A line on the map turns red when the policy stops the latest call from an agent to an app, and
+  gray again when a call gets through. It stays gray while another HTTP method, or another host of that app, still gets
+  through. The counts cover the last 15 minutes.
 - **See what goes around Box.** A dashed red line on the map shows a tool that connects without Box.
 - **Block a tool that goes around Box.** The Observed tab adds a rule that stops Box from starting the tool. A block of
   its address would not help, because its traffic does not go through Box. The tab offers this only for a program that

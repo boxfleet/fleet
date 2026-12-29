@@ -99,7 +99,7 @@ func TestControlRecordsDescribeARun(t *testing.T) {
 	}
 }
 
-var githubRoute = fleet.Route{BoxName: "web-checkout", Host: "github.com", Permits: trend(0, 1)}
+var githubRoute = fleet.Route{BoxName: "web-checkout", Host: "github.com", Permits: trend(0, 1), Open: []string{"GET"}}
 
 // trend returns the counts of the newest minutes, the newest last.
 func trend(minute int64, newest ...int) fleet.Trend {
@@ -154,10 +154,63 @@ func TestCountsTheCallsOfABoxPerHost(t *testing.T) {
 	c.advance(2 * time.Minute)
 	f.Ingest(checkout.Records(t, boxtest.Request(nil)))
 	assert.Equal(t, []fleet.Route{
-		{BoxName: "web-checkout", Permits: trend(0, 1)},
-		{BoxName: "web-checkout", Host: "github.com", Permits: trend(2, 1, 0, 1), Denies: trend(0, 1)},
+		{BoxName: "web-checkout", Permits: trend(0, 1), Open: []string{""}},
+		{BoxName: "web-checkout", Host: "github.com", Permits: trend(2, 1, 0, 1), Denies: trend(0, 1), Open: []string{"GET"}},
 	}, f.Snapshot().Routes)
 	assert.Equal(t, []fleet.RuleHits{{Rule: "dev", Hits: 4}}, f.Snapshot().RuleHits)
+}
+
+func TestKnowsWhichMethodsStillGetThrough(t *testing.T) {
+	decision := func(verdict string, method any) boxtest.Record {
+		return boxtest.Request(map[string]any{
+			"strands.box.policy.verdict": verdict, "http.request.method": method,
+		})
+	}
+	file := func(verdict string) boxtest.Record {
+		return boxtest.Request(map[string]any{
+			"strands.box.policy.verdict": verdict, "http.request.method": nil, "server.address": nil,
+		})
+	}
+	logOnly := boxtest.Request(map[string]any{
+		"strands.box.policy.verdict": "deny", "strands.box.policy.enforced": false,
+	})
+	var many []boxtest.Record
+	var newest []string
+	for i := range 20 {
+		method := fmt.Sprintf("M%d", i)
+		many = append(many, decision("permit", method))
+		if i >= 4 {
+			newest = append(newest, method)
+		}
+	}
+	cases := []struct {
+		name    string
+		records []boxtest.Record
+		open    []string
+	}{
+		{"a denied request after a permitted one", []boxtest.Record{decision("permit", "GET"), decision("deny", "GET")}, nil},
+		{"a request that is permitted again", []boxtest.Record{decision("deny", "GET"), decision("permit", "GET")}, []string{"GET"}},
+		{
+			"one denied method beside a permitted one",
+			[]boxtest.Record{decision("permit", "GET"), decision("deny", "POST")}, []string{"GET"},
+		},
+		{
+			"a denied connection, which stops each method",
+			[]boxtest.Record{decision("permit", "GET"), decision("permit", "POST"), decision("deny", nil)}, nil,
+		},
+		{"a denial that log-only mode lets through", []boxtest.Record{logOnly}, []string{"GET"}},
+		{"a denied file beside a permitted one", []boxtest.Record{file("permit"), file("deny")}, []string{""}},
+		{"more methods than the hub keeps", many, newest},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, _ := newFleet()
+			f.Ingest(checkout.Records(t, c.records...))
+			routes := f.Snapshot().Routes
+			require.Len(t, routes, 1)
+			assert.Equal(t, c.open, routes[0].Open)
+		})
+	}
 }
 
 func TestPutsRepeatsOfADenialInOneRowAndForgetsOldOnesInItsTrend(t *testing.T) {
@@ -196,7 +249,7 @@ func TestShowsACallThatLogOnlyModeLetsThroughAsOneCall(t *testing.T) {
 	}}, snapshot.Denials)
 	assert.Equal(t, []fleet.Host{{Host: "github.com", Denies: 1, LastSeenAt: start}}, snapshot.Hosts)
 	assert.Equal(t, []fleet.Route{
-		{BoxName: "web-checkout", Host: "github.com", Denies: trend(0, 1)},
+		{BoxName: "web-checkout", Host: "github.com", Denies: trend(0, 1), Open: []string{"POST"}},
 	}, snapshot.Routes)
 }
 

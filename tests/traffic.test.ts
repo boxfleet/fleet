@@ -49,6 +49,57 @@ describe("the traffic counts of the hub", () => {
     expect(ruleHits).toContainEqual({ rule: "services", hits: 2 })
   })
 
+  const get = { method: "GET" }
+  const post = { method: "POST" }
+  const site = "example.com"
+  it.each([
+    {
+      name: "a request that is denied after a permitted one",
+      records: [decision("permit", site, get), decision("deny", site, get)],
+      open: undefined,
+    },
+    {
+      name: "a request that is permitted again",
+      records: [decision("deny", site, get), decision("permit", site, get)],
+      open: ["GET"],
+    },
+    {
+      name: "one denied method beside a permitted one",
+      records: [decision("permit", site, get), decision("deny", site, post)],
+      open: ["GET"],
+    },
+    {
+      name: "a denied connection, which stops each method",
+      records: [
+        decision("permit", site, get),
+        decision("permit", site, post),
+        decision("deny", site),
+      ],
+      open: undefined,
+    },
+    {
+      name: "a denial that log-only mode lets through",
+      records: [decision("deny", site, { ...get, enforced: false })],
+      open: ["GET"],
+    },
+    {
+      name: "a denied file beside a permitted one",
+      records: [decision("permit", ""), decision("deny", "")],
+      open: [""],
+    },
+    {
+      name: "more methods than the hub keeps",
+      records: Array.from({ length: 20 }, (_, i) =>
+        decision("permit", site, { method: `M${i}` })
+      ),
+      open: Array.from({ length: 16 }, (_, i) => `M${i + 4}`),
+    },
+  ])("knows what still gets through: $name", ({ records, open }) => {
+    const { fleet } = fleetAt(MINUTE)
+    fleet.ingest(records)
+    expect(fleet.snapshot().routes.map((route) => route.open)).toEqual([open])
+  })
+
   it("puts repeats of a denial in one row and forgets old ones in its trend", () => {
     const { fleet, advance } = fleetAt(MINUTE)
     fleet.ingest([decision("deny", "evil.example")])
