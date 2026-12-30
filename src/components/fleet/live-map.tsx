@@ -221,7 +221,7 @@ export function LiveMap({
   useEffect(() => {
     const busiest = Math.max(...flows.map((f) => f.permits + f.denies), 1)
     renderer.current?.setLanes(
-      flows.map(({ box, app, permits, denies }): Lane => {
+      flows.map(({ box, app, permits, denies, isOpen }): Lane => {
         const matches = accepts(filter, { ...box, app, denied: denies > 0 })
         const isLogOnly = box.coverage === "log_only"
         const look = preview
@@ -237,8 +237,7 @@ export function LiveMap({
           from: box.run.runId,
           to: app,
           volume: (permits + denies) / busiest,
-          closed:
-            !isLogOnly && (permits === 0 || (filter.deniedOnly && matches)),
+          closed: !isLogOnly && (!isOpen || (filter.deniedOnly && matches)),
           look,
         }
       })

@@ -15,15 +15,16 @@ import (
 )
 
 const (
-	maxRuns      = 2_000
-	maxProfiles  = 2 * maxRuns
-	maxHosts     = 500
-	maxRoutes    = 2_000
-	maxDenials   = 500
-	maxRules     = 500
-	maxDecisions = 400
-	maxRecorded  = 20_000
-	maxSeen      = 20_000
+	maxRuns        = 2_000
+	maxProfiles    = 2 * maxRuns
+	maxHosts       = 500
+	maxRoutes      = 2_000
+	maxOpenMethods = 16
+	maxDenials     = 500
+	maxRules       = 500
+	maxDecisions   = 400
+	maxRecorded    = 20_000
+	maxSeen        = 20_000
 
 	silentAfter  = int64(90 * time.Second / time.Millisecond)
 	endedRunTTL  = int64(time.Minute / time.Millisecond)
@@ -545,8 +546,30 @@ func (f *Fleet) travel(decision Decision) {
 	} else {
 		route.Denies = route.Denies.add(now)
 	}
+	route.Open = openAfter(route.Open, decision)
 	f.routes.renew(key, route, maxRoutes)
 	f.changedRoutes.set(key, struct{}{})
+}
+
+func openAfter(open []string, decision Decision) []string {
+	var others []string
+	for _, method := range open {
+		if method != decision.Method {
+			others = append(others, method)
+		}
+	}
+	switch {
+	case goesAhead(decision):
+		others = append(others, decision.Method)
+		return others[max(0, len(others)-maxOpenMethods):]
+	case decision.Host == "":
+		// One denied file or command says nothing about the others.
+		return open
+	case decision.Method == "":
+		// Without its connection, no method gets through.
+		return nil
+	}
+	return others
 }
 
 func (f *Fleet) deny(decision Decision) {

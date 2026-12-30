@@ -72,10 +72,10 @@ file. A try that breaks off does not count.
 
 ## What the attack results mean
 
-The attacks are in `src/shared/attacks.ts`: 13 that really happened, 4 that
-researchers showed, and one scenario of our own. Each one links to its source. The page assumes that the
-way in works, so it tests what a hijacked agent can do next. An attack is a chain, and it stops at its first stopped
-step.
+The attacks are in `src/shared/attacks.ts`: 13 that really happened, 4 that researchers showed, and one scenario of our
+own. In three of the 13 nobody attacked: an agent did the damage by itself. Each one except our own links to its source.
+The page assumes that the way in works, so it tests what a hijacked agent can do next. An attack is a chain, and it
+stops at its first stopped step.
 
 | Result | Meaning |
 | --- | --- |
@@ -84,7 +84,7 @@ step.
 | Not known | The hub does not know the policy of the box, or the page cannot read a rule that matters |
 
 A **predicted** result has a dashed border. It comes from the page, which reads the policy with its own code, not with
-Box. A **tested** result is solid. It comes from [a copy of the box](attack-a-copy.md), where Box itself decided.
+Box. A **tested** result is solid. It comes from [a copy of the box](#attack-a-copy-of-a-box), where Box itself decided.
 The page tells you when a test differs from its prediction.
 
 The attacks assume that your organization is `acme` on GitHub, Hugging Face and Slack. Change `ORGANIZATION` in

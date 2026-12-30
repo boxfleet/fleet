@@ -492,7 +492,7 @@ function ReplayScene({
   }, [player, runKey])
 
   const flows = useMemo(() => {
-    const found = new Map<string, Flow>()
+    const found = new Map<string, Omit<Flow, "isOpen">>()
     for (const [index, { boxName, app, outcome }] of calls.entries()) {
       const box = places.get(boxName)
       if (!box) continue
@@ -506,7 +506,10 @@ function ReplayScene({
       } else flow.permits++
       found.set(key, flow)
     }
-    return [...found.values()]
+    return [...found.values()].map((flow) => ({
+      ...flow,
+      isOpen: flow.permits > 0,
+    }))
   }, [calls, places, played])
 
   return (

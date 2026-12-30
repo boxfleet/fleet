@@ -519,7 +519,7 @@ function Lanes({
   appPlaces: Map<string, Vector3>
 }) {
   const key = flows
-    .filter(({ permits }) => permits > 0)
+    .filter(({ isOpen }) => isOpen)
     .map(({ box, app }) => `${box.run.runId} ${app}`)
     .sort()
     .join()
