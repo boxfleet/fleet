@@ -96,6 +96,8 @@ export interface Route {
   host?: string
   permits: Trend
   denies: Trend
+  /** The HTTP methods whose latest call went ahead. Absent when the policy stops them all. */
+  open?: string[]
 }
 
 /** Repeats of one denial: the same box, target and rule. */

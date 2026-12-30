@@ -107,6 +107,8 @@ type Route struct {
 	Host    string `json:"host,omitempty"`
 	Permits Trend  `json:"permits"`
 	Denies  Trend  `json:"denies"`
+	// Open holds the HTTP methods whose latest call went ahead. It is empty when the policy stops them all.
+	Open []string `json:"open,omitempty"`
 }
 
 // Denial counts the repeats of one denial: the same box, target and rule.

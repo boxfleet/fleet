@@ -9,6 +9,8 @@ export interface Flow {
   app: string
   permits: number
   denies: number
+  /** False once the policy stops every kind of call, although `permits` still counts older ones. */
+  isOpen: boolean
 }
 
 export function flowsOf(view: FleetView, boxes: FleetBox[]): Flow[] {
@@ -17,13 +19,21 @@ export function flowsOf(view: FleetView, boxes: FleetBox[]): Flow[] {
     if (box.coverage !== "ended") byBox.set(box.run.boxName, box)
   }
   const flows = new Map<string, Flow>()
-  for (const { boxName, host, permits, denies } of view.routes.values()) {
+  for (const { boxName, host, permits, denies, open } of view.routes.values()) {
     const box = byBox.get(boxName)
     if (!box) continue
     const app = host ? serviceOf(host).id : LOCAL_ID
     const key = `${boxName} ${app}`
-    const flow = flows.get(key) ?? { box, app, permits: 0, denies: 0 }
-    flow.permits += totalAt(permits, view.now)
+    const flow = flows.get(key) ?? {
+      box,
+      app,
+      permits: 0,
+      denies: 0,
+      isOpen: false,
+    }
+    const recent = totalAt(permits, view.now)
+    flow.permits += recent
+    flow.isOpen ||= recent > 0 && !!open?.length
     flow.denies += totalAt(denies, view.now)
     flows.set(key, flow)
   }
